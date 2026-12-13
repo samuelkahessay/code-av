@@ -1,0 +1,14 @@
+{
+  "title": "Good morning",
+  "duration": 4,
+  "fps": 24,
+  "background": "#17233c",
+  "svg": "<svg viewBox=\"0 0 720 720\"><defs><linearGradient id=\"horizon\" x2=\"0\" y2=\"1\"><stop stop-color=\"#282550\"/><stop offset=\"1\" stop-color=\"#ef8b78\"/></linearGradient></defs><rect width=\"720\" height=\"410\" fill=\"url(#horizon)\"/><circle fill=\"#ffdf88\" cx=\"360\" cy=\"486\" r=\"116\"><animate attributeName=\"cy\" dur=\"3.6s\" values=\"486;239;224\" fill=\"freeze\"/></circle><path d=\"M0 229L180 341 317 302 455 342 720 216V441H0Z\" fill=\"#564766\"/><path d=\"M0 350L180 427 425 330 520 370 720 334V484H0Z\" fill=\"#242c52\"/><path d=\"M0 424L220 384 445 433 720 366V512H0Z\" fill=\"#17233c\"/></svg>",
+  "captions": [
+    { "start": 0.3, "end": 3.65, "text": "Good morning.", "translation": "Bonjour." }
+  ],
+  "audio": [
+    { "type": "speech", "text": "Good morning.", "at": 0.35, "voice": "Samantha" },
+    { "type": "speech", "text": "Bonjour.", "at": 2, "voice": "Thomas" }
+  ]
+}

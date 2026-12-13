@@ -1,0 +1,196 @@
+// Independent implementation of the MDCT basis and q9 profile, Qwen-SVG §3.3.
+// Shared pure functions are also embedded in the standalone SVG player.
+export const RATE = 16000;
+const N = 512;
+
+export function basis() {
+  const n = 512,
+    table = [];
+  for (let k = 0; k < n; k++) {
+    const row = new Float32Array(2 * n);
+    for (let r = 0; r < row.length; r++) {
+      row[r] =
+        Math.sin((Math.PI / (2 * n)) * (r + 0.5)) *
+        Math.cos((Math.PI / n) * (r + 0.5 + n / 2) * (k + 0.5));
+    }
+    table.push(row);
+  }
+  return table;
+}
+
+let cache;
+export function encode(pcm) {
+  const table = (cache ??= basis());
+  const groups = [];
+  // Our bin edges and noise seed are local choices. The report specifies eleven envelopes.
+  const edges = [0, 4, 8, 16, 24, 36, 54, 80, 120, 190, 300, N];
+  const bands = edges.slice(1).map((end, i) => ({ from: edges[i], end, knots: [] }));
+  const block = new Float32Array(N * 2);
+  const coeff = new Float64Array(N);
+  for (let m = 0; m <= Math.ceil(pcm.length / N); m++) {
+    const first = (m - 1) * N;
+    block.fill(0);
+    block.set(pcm.subarray(Math.max(0, first), first + 2 * N), Math.max(0, -first));
+    if (!block.some((v) => Math.abs(v) > 1e-6)) continue;
+    let peak = 0;
+    for (let k = 0; k < N; k++) {
+      let sum = 0;
+      const row = table[k];
+      for (let r = 0; r < row.length; r++) sum += block[r] * row[r];
+      coeff[k] = (2 * sum) / N;
+      peak = Math.max(peak, Math.abs(coeff[k]));
+    }
+    if (peak < 1e-7) continue;
+    const db = Math.round(20 * Math.log10(peak));
+    const scale = 10 ** (-db / 20);
+    const runs = [];
+    let run,
+      band = 0;
+    const residual = new Float64Array(bands.length),
+      counts = new Uint16Array(bands.length);
+    for (let k = 0; k < N; k++) {
+      const q = Math.sign(coeff[k]) * Math.min(9, Math.round(9 * Math.sqrt(Math.abs(coeff[k]) * scale)));
+      if (!q) {
+        while (k >= bands[band].end) band++;
+        residual[band] += coeff[k] ** 2;
+        counts[band]++;
+        run = null;
+        continue;
+      }
+      if (!run || run.q.length === 16) {
+        run = { k, q: [] };
+        runs.push(run);
+      }
+      run.q.push(q);
+    }
+    for (let j = 0; j < bands.length; j++) {
+      const db = Math.max(-120, Math.round(10 * Math.log10(residual[j] / (counts[j] || 1))));
+      const knots = bands[j].knots;
+      if (knots.length >= 2 && knots.at(-2)[1] === db && knots.at(-1)[1] === db) knots.pop();
+      knots.push([m, db]);
+    }
+    const start = m - (m % 16);
+    if (groups.at(-1)?.start !== start) groups.push({ start, gainDb: db, frames: [] });
+    const group = groups.at(-1);
+    group.frames.push({
+      at: +((m * N) / RATE).toFixed(3),
+      gainOffsetDb: db - group.gainDb,
+      bins: runs.map(({ k, q }) => k + ':' + q.join(',')).join(' '),
+    });
+  }
+  return { samples: pcm.length, groups, bands: bands.filter((b) => b.knots.some((k) => k[1] > -120)) };
+}
+
+export function decode(track, table) {
+  const out = new Float32Array(track.samples),
+    n = 512;
+  let seed = 931551;
+  const weights = new Float64Array(n);
+  const bands = (track.bands || []).map((b) => ({ ...b, cursor: 0 }));
+  for (const group of track.groups) {
+    for (const frame of group.frames) {
+      weights.fill(0);
+      const m = Math.round((frame.at * 16000) / n);
+      const first = (m - 1) * n;
+      const gain = 10 ** ((group.gainDb + frame.gainOffsetDb) / 20);
+      const lo = Math.max(0, -first),
+        hi = Math.min(2 * n, out.length - first);
+      for (const run of frame.bins.split(' ')) {
+        const [start, values] = run.split(':');
+        let k = Number(start);
+        for (const q of values.split(',').map(Number)) {
+          weights[k++] = Math.sign(q) * gain * (q / 9) ** 2;
+        }
+      }
+      for (const band of bands) {
+        const points = band.knots;
+        while (band.cursor + 1 < points.length && points[band.cursor + 1][0] <= m) band.cursor++;
+        const [a, x] = points[band.cursor],
+          [b, y] = points[band.cursor + 1] || [a, x];
+        const db = x + ((y - x) * (m - a)) / (b - a || 1);
+        if (db <= -120) continue;
+        const rms = 10 ** (db / 20);
+        for (let k = band.from; k < band.end; k++)
+          if (weights[k] === 0) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            weights[k] = (seed / 2147483648 - 1) * Math.sqrt(3) * rms;
+          }
+      }
+      for (let k = 0; k < n; k++) {
+        const weight = weights[k];
+        if (weight === 0) continue;
+        const row = table[k];
+        for (let r = lo; r < hi; r++) out[first + r] += weight * row[r];
+      }
+    }
+  }
+  let peak = 0;
+  for (const x of out) peak = Math.max(peak, Math.abs(x));
+  if (peak > 0.96) for (let i = 0; i < out.length; i++) out[i] *= 0.96 / peak;
+  return out;
+}
+
+export function signal(cue) {
+  const pcm = new Float32Array(Math.round(cue.duration * RATE));
+  let phase = 0,
+    y = 0,
+    seed = 1253451;
+  for (let i = 0; i < pcm.length; i++) {
+    const t = i / RATE,
+      f = i / pcm.length;
+    const env = Math.min(1, t / cue.attack, (cue.duration - t) / cue.release);
+    if (cue.type === 'noise') {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      y = y * cue.smooth + (1 - cue.smooth) * (seed / 2147483648 - 1);
+      pcm[i] = y * env;
+    } else {
+      const hz = cue.hz * ((cue.toHz ?? cue.hz) / cue.hz) ** f;
+      phase += (2 * Math.PI * hz) / RATE;
+      pcm[i] = Math.sin(phase) * env;
+    }
+  }
+  return pcm;
+}
+
+export function mix(duration, tracks) {
+  const pcm = new Float32Array(Math.round(duration * RATE));
+  for (const { cue, data } of tracks) {
+    const off = Math.round(cue.at * RATE);
+    if (off + data.length > pcm.length + 1)
+      throw Error(
+        'Audio at ' +
+          cue.at +
+          's ends at ' +
+          ((off + data.length) / RATE).toFixed(3) +
+          's. Increase duration or shorten the cue.',
+      );
+    for (let i = 0; i < data.length && off + i < pcm.length; i++) pcm[off + i] += cue.volume * data[i];
+  }
+  let peak = 0;
+  for (const x of pcm) {
+    if (!Number.isFinite(x)) throw Error('Bad audio sample');
+    peak = Math.max(peak, Math.abs(x));
+  }
+  if (peak < 1e-6) throw Error('Empty or silent audio. Check the selected voice, gain and source.');
+  if (peak > 0.87) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.87 / peak;
+  const track = encode(pcm);
+  return { track, wave: decode(track, cache) };
+}
+
+export function wav(samples) {
+  const buf = Buffer.alloc(44 + 2 * samples.length);
+  buf.write('RIFF');
+  buf.writeUInt32LE(buf.length - 8, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(RATE, 24);
+  buf.writeUInt32LE(RATE * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((x, i) => buf.writeInt16LE(Math.round(x * 32767), 44 + 2 * i));
+  return buf;
+}

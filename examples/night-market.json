@@ -1,0 +1,67 @@
+{
+  "title": "Night Market",
+  "svg": "<svg viewBox=\"0 0 720 1280\">\n<rect width=\"720\" height=\"1280\" fill=\"#10172e\"/>\n<circle cx=\"360\" cy=\"480\" r=\"636\" fill=\"url(#dusk)\"/>\n<g font-family=\"Avenir Next, sans-serif\" text-anchor=\"middle\">\n<text x=\"360\" y=\"104\" fill=\"#ffc389\" font-size=\"24\" letter-spacing=\"7\" font-weight=\"600\">NIGHT MARKET</text>\n<path d=\"M230 144H490\" stroke=\"#ffd69f\" stroke-width=\"2\" opacity=\".4\"/>\n<text x=\"360\" y=\"883\" fill=\"#fff1df\" font-size=\"76\" font-weight=\"650\">La lanterne</text>\n<text x=\"360\" y=\"942\" fill=\"#ffbc8c\" font-size=\"31\" letter-spacing=\"2\">The lantern</text>\n</g>\n<g transform=\"translate(60 186)\">\n<g><animateTransform attributeName=\"transform\" type=\"rotate\" values=\"-9 300 0;9 300 0;-9 300 0\" keyTimes=\"0;.5;1\" calcMode=\"spline\" keySplines=\".42 0 .58 1;.42 0 .58 1\" dur=\"4s\" repeatCount=\"indefinite\"/>\n\n  <defs>\n    <radialGradient id=\"dusk\"><stop stop-color=\"#4d5168\"/><stop offset=\"1\" stop-color=\"#16213c\"/></radialGradient>\n    <radialGradient id=\"flame\"><stop stop-color=\"#fffad2\"/><stop offset=\".65\" stop-color=\"#ffd181\"/><stop offset=\"1\" stop-color=\"#f9734d\"/></radialGradient>\n    <radialGradient id=\"glow\"><stop stop-color=\"#ff9752\" stop-opacity=\".45\"/><stop offset=\"1\" stop-color=\"#ffad73\" stop-opacity=\"0\"/></radialGradient>\n  </defs>\n  \n  <circle cx=\"300\" cy=\"300\" r=\"300\" fill=\"url(#glow)\"><animate attributeName=\"opacity\" values=\".55;1;.55\" dur=\"2s\" repeatCount=\"indefinite\"/></circle>\n  <g fill=\"#ffd386\">\n    <path d=\"M91 238L95 255 106 259 95 263 91 279 87 263 76 259 87 255Z\"/>\n    <path d=\"M467 138L471 157 486 162 471 167 467 186 463 167 448 162 463 157Z\"/>\n    <circle cx=\"130\" cy=\"146\" r=\"4\"/><circle cx=\"476\" cy=\"351\" r=\"5\"/>\n  </g>\n  <path d=\"M300 0V142M300 370V487\" stroke=\"#ffcc84\" stroke-width=\"7\"/>\n  <path d=\"M171 281C171 193 227 147 300 147S429 193 429 281S373 415 300 415S171 369 171 281\" fill=\"url(#flame)\"/>\n  <g stroke=\"#a7483c\" stroke-opacity=\".48\" fill=\"none\" stroke-width=\"4\">\n    <path d=\"M191 197Q300 221 409 197M174 234Q300 260 426 234M171 276Q300 300 429 276M174 318Q300 346 426 318M191 362Q300 387 409 362\"/>\n    <path d=\"M278 151C184 255 231 377 278 408M322 151C416 255 369 377 322 408\"/>\n  </g>\n  <path d=\"M255 122H345V160H255ZM255 404H345V442H255Z\" fill=\"#202442\"/>\n  <path d=\"M255 151H345M255 414H345\" stroke=\"#fdc672\" stroke-width=\"5\"/>\n  <circle cx=\"300\" cy=\"475\" r=\"12\" fill=\"#ffb868\"/>\n  <path d=\"M293 489L281 547H319L307 489Z\" fill=\"#ef7851\"/>\n\n</g></g>\n<path d=\"M0 172Q360 200 720 172\" stroke=\"#dbb393\" stroke-width=\"4\" fill=\"none\"/>\n</svg>",
+  "duration": 8,
+  "fps": 24,
+  "captions": [
+    {
+      "start": 0.22,
+      "end": 3.78,
+      "text": "Tu vois la lumière ?",
+      "translation": "Do you see the light?"
+    },
+    {
+      "start": 4.04,
+      "end": 7.82,
+      "text": "Oui, juste là.",
+      "translation": "Yes, right there."
+    }
+  ],
+  "audio": [
+    {
+      "type": "tone",
+      "at": 0.3,
+      "hz": 396,
+      "volume": 0.095,
+      "duration": 1.65,
+      "attack": 0.04,
+      "release": 1.5
+    },
+    {
+      "type": "tone",
+      "at": 1.8,
+      "hz": 528,
+      "volume": 0.095,
+      "duration": 1.65,
+      "attack": 0.04,
+      "release": 1.5
+    },
+    {
+      "type": "tone",
+      "at": 3.3,
+      "hz": 660,
+      "volume": 0.095,
+      "duration": 1.65,
+      "attack": 0.04,
+      "release": 1.5
+    },
+    {
+      "type": "tone",
+      "at": 4.8,
+      "hz": 528,
+      "volume": 0.095,
+      "duration": 1.65,
+      "attack": 0.04,
+      "release": 1.5
+    },
+    {
+      "type": "tone",
+      "at": 6.3,
+      "hz": 440,
+      "volume": 0.095,
+      "duration": 1.65,
+      "attack": 0.04,
+      "release": 1.5
+    }
+  ]
+}

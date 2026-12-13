@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+  <defs>
+    <radialGradient id="dusk"><stop stop-color="#4d5168"/><stop offset="1" stop-color="#16213c"/></radialGradient>
+    <radialGradient id="flame"><stop stop-color="#fffad2"/><stop offset=".65" stop-color="#ffd181"/><stop offset="1" stop-color="#f9734d"/></radialGradient>
+    <radialGradient id="glow"><stop stop-color="#ff9752" stop-opacity=".45"/><stop offset="1" stop-color="#ffad73" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="600" height="600" rx="108" fill="url(#dusk)"/>
+  <circle cx="300" cy="300" r="300" fill="url(#glow)"/>
+  <g fill="#ffd386">
+    <path d="M91 238L95 255 106 259 95 263 91 279 87 263 76 259 87 255Z"/>
+    <path d="M467 138L471 157 486 162 471 167 467 186 463 167 448 162 463 157Z"/>
+    <circle cx="130" cy="146" r="4"/><circle cx="476" cy="351" r="5"/>
+  </g>
+  <path d="M300 0V142M300 370V487" stroke="#ffcc84" stroke-width="7"/>
+  <path d="M171 281C171 193 227 147 300 147S429 193 429 281S373 415 300 415S171 369 171 281" fill="url(#flame)"/>
+  <g stroke="#a7483c" stroke-opacity=".48" fill="none" stroke-width="4">
+    <path d="M191 197Q300 221 409 197M174 234Q300 260 426 234M171 276Q300 300 429 276M174 318Q300 346 426 318M191 362Q300 387 409 362"/>
+    <path d="M278 151C184 255 231 377 278 408M322 151C416 255 369 377 322 408"/>
+  </g>
+  <path d="M255 122H345V160H255ZM255 404H345V442H255Z" fill="#202442"/>
+  <path d="M255 151H345M255 414H345" stroke="#fdc672" stroke-width="5"/>
+  <circle cx="300" cy="475" r="12" fill="#ffb868"/>
+  <path d="M293 489L281 547H319L307 489Z" fill="#ef7851"/>
+</svg>

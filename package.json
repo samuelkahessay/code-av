@@ -1,0 +1,39 @@
+{
+  "name": "vector-reel",
+  "version": "1.0.0",
+  "description": "Local, model-independent SVG animation and audio for T3 Code",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "vector-reel": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "doctor": "node src/cli.js doctor",
+    "demo": "node src/cli.js render examples/blue-hour.json",
+    "mcp": "node src/mcp.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@xmldom/xmldom": "0.9.12",
+    "playwright-core": "1.65.1",
+    "zod": "4.6.7"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/samuelkahessay/vector-reel.git"
+  },
+  "keywords": [
+    "svg",
+    "animation",
+    "mcp",
+    "qwen-svg",
+    "t3-code",
+    "audio",
+    "ffmpeg"
+  ]
+}
