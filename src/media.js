@@ -1,15 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { mix, signal, RATE } from './audio.js';
 
-export const home = process.env.VECTOR_REEL_HOME || join(homedir(), 'Movies', 'VectorReel');
+const defaultHome = join(homedir(), 'Movies', 'CodeAV');
+const oldHome = join(homedir(), 'Movies', 'VectorReel');
+export const home = process.env.CODE_AV_HOME || process.env.VECTOR_REEL_HOME ||
+  (!existsSync(defaultHome) && existsSync(oldHome) ? oldHome : defaultHome);
 export const paths = Object.fromEntries(['audio', 'scenes', 'renders'].map((p) => [p, join(home, p)]));
 export function setup() {
   for (const dir of Object.values(paths)) mkdirSync(dir, { recursive: true });
 }
-export const ffmpeg = process.env.VECTOR_REEL_FFMPEG || 'ffmpeg';
+export const ffmpeg = process.env.CODE_AV_FFMPEG || process.env.VECTOR_REEL_FFMPEG || 'ffmpeg';
 export function localFile(dir, name, limit) {
   if (!/^[\w][\w. -]{0,160}$/.test(name)) throw Error('Use a plain file name without directories.');
   const file = realpathSync(join(dir, name));

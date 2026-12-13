@@ -103,7 +103,7 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: ['src/mcp.js'],
-      env: { ...process.env, VECTOR_REEL_HOME: dir },
+      env: { ...process.env, CODE_AV_HOME: dir },
     });
     await c.connect(transport);
     return c;
@@ -116,7 +116,7 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
       return res.content;
     };
     assert.equal((await c.listTools()).tools.length, 3);
-    assert.match((await call('reel_guide', {}))[0].text, /Vector Reel/);
+    assert.match((await call('reel_guide', {}))[0].text, /code-av/);
     const preview = await call('reel_render', {
       mode: 'preview',
       source: JSON.stringify(example),

@@ -3,7 +3,7 @@ import { esc } from './scene.js';
 
 function player(duration) {
   const root = document.documentElement;
-  const ns = 'urn:vector-reel:v1';
+  const ns = 'urn:code-av:v1';
   const audio = root.getElementsByTagNameNS(ns, 'audio')[0];
   let ctx,
     buffer,
@@ -127,7 +127,7 @@ function metadata(track) {
     return '<vr:group gainDb="' + g.gainDb + '">\n' + rows.join('\n') + '\n</vr:group>';
   });
   return (
-    '<metadata><vr:audio xmlns:vr="urn:vector-reel:v1" sampleRate="16000" hop="512" profile="q9" samples="' +
+    '<metadata><vr:audio xmlns:vr="urn:code-av:v1" sampleRate="16000" hop="512" profile="q9" samples="' +
     track.samples +
     '">\n' +
     bands.concat(groups).join('\n') +

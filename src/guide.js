@@ -10,7 +10,7 @@ export const sample = {
   audio: [{ type: 'tone', hz: 440, toHz: 660, duration: 1.2, at: 0.25, volume: 0.12, release: 0.6 }],
 };
 
-export const guide = `Vector Reel • local SVG animation for any model
+export const guide = `code-av • local SVG animation for any model
 You are the scene author. Interpret the user's brief, draw original art and write the timed scene yourself. This renderer takes code, not a prose prompt. It never calls another provider. Keep the user's subject, language and aspect ratio.
 Use reel_render with source as a string containing either a full SVG for a still or JSON for a movie. You may also write a .json or .svg to ${paths.scenes} and pass its bare filename. Pass a previous result id to re-render its source. Use mode preview at a representative time, check the PNG, correct problems and then use export to deliver. Link the absolute files in the response. Each run has a new folder.
 Example JSON:

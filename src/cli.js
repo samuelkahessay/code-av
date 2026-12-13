@@ -18,7 +18,7 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else {
     console.log(
-      'Usage: vector-reel doctor | voices | guide | (check|preview|render) <scene.json|art.svg|-> [frameSeconds]',
+      'Usage: code-av doctor | voices | guide | (check|preview|render) <scene.json|art.svg|-> [frameSeconds]',
     );
     if (cmd && cmd !== '--help') process.exitCode = 1;
   }

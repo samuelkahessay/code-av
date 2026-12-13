@@ -9,7 +9,7 @@ import { setup, paths, localFile, voices } from './media.js';
 
 setup();
 const server = new McpServer(
-  { name: 'vector-reel', version: '1.0.0' },
+  { name: 'code-av', version: '1.1.0' },
   {
     instructions:
       'For a requested SVG, animation or narrated video, use reel_guide, author a scene using the active model, then reel_render. No remote generator or key.',
@@ -35,7 +35,7 @@ server.registerTool(
   'reel_guide',
   {
     description:
-      'Get the Vector Reel scene format, sample and animation/audio instructions. Call before authoring SVGs, motion graphics, captions or narrated videos. Optionally list available voices and audio files.',
+      'Get the code-av scene format, sample and animation/audio instructions. Call before authoring SVGs, motion graphics, captions or narrated videos. Optionally list available voices and audio files.',
     inputSchema: { assets: z.boolean().optional() },
     annotations: readOnly,
   },
@@ -60,7 +60,7 @@ server.registerTool(
   'reel_source',
   {
     description:
-      'Read editable scene JSON by a previous Vector Reel result id, or a .json or .svg filename in the scenes folder, to revise with any model.',
+      'Read editable scene JSON by a previous code-av result id, or a .json or .svg filename in the scenes folder, to revise with any model.',
     inputSchema: { reference: z.string().max(160) },
     annotations: readOnly,
   },

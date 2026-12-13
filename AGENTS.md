@@ -1,8 +1,8 @@
-# Working with Vector Reel
+# Working with code-av
 
 For requests to create an image, animation or video, act as the scene author. Use the local renderer. No provider SDK, new API key or additional model call is needed.
 
-1. Read the active scene contract with the vector_reel MCP tool reel_guide, or run `node src/cli.js guide` in this checkout. Preserve explicit user preferences for subject, language, aspect ratio, audio and duration.
+1. Read the active scene contract with the code_av MCP tool reel_guide, or run `node src/cli.js guide` in this checkout. Preserve explicit user preferences for subject, language, aspect ratio, audio and duration.
 2. Author original SVG and timeline JSON. Write large scenes under the scenes folder reported by `npm run doctor`. The renderer takes scene code. It cannot interpret a natural language prompt on its own.
 3. Use reel_render with mode preview or `node src/cli.js preview <file> <seconds>`. Inspect frames near key moments. Check legibility, timing and motion and correct problems before export.
 4. Use mode export or `node src/cli.js render <file> <seconds>`. Return links to local outputs and the result ID. Use reel_source or the saved scene.json for revisions. Only publish on an explicit user request.

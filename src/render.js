@@ -11,7 +11,8 @@ import { wav } from './audio.js';
 
 export async function browser() {
   const args = { headless: true, chromiumSandbox: true, timeout: 15000 };
-  if (process.env.VECTOR_REEL_CHROMIUM) args.executablePath = process.env.VECTOR_REEL_CHROMIUM;
+  const executable = process.env.CODE_AV_CHROMIUM || process.env.VECTOR_REEL_CHROMIUM;
+  if (executable) args.executablePath = executable;
   try {
     return await chromium.launch(args);
   } catch (err) {
@@ -200,7 +201,7 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
   };
   if (mode === 'check') return summary;
   setup();
-  const tmp = mkdtempSync(join(tmpdir(), 'vector-reel-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'code-av-'));
   const slug =
     scene.title
       .toLowerCase()

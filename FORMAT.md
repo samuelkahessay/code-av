@@ -1,4 +1,4 @@
-# Vector Reel format v1
+# code-av format v1
 
 The editable input is a UTF-8 JSON object. The drawing is a complete SVG string and the timeline uses seconds. The result is a standalone SVG with declarative SMIL animation and an optional score. The exported JSON retains the source cues for later edits.
 
@@ -10,11 +10,11 @@ The editable input is a UTF-8 JSON object. The drawing is a complete SVG string 
 4. For discarded bins, estimate RMS in 11 bands. The edges in our implementation are 0, 4, 8, 16, 24, 36, 54, 80, 120, 190, 300 and 512. The XML stores frame-index and dB pairs. The decoder interpolates in dB and uses a seeded noise sequence for missing coefficients only.
 5. Reconstruct a selected coefficient as `sign(q) × 10^((gainDb + gainOffsetDb)/20) × (q/9)²`. Overlap-add the windowed basis, trim the leading hop, and limit the peak. The browser and Node use the same decoder. WAV and MP4 audio start from this decoded signal. The format is lossy and band-limited. Keep original recordings for archival use.
 
-Illustrative fragment inside an exported SVG, using the `urn:vector-reel:v1` namespace.
+Illustrative fragment inside an exported SVG, using the `urn:code-av:v1` namespace.
 
 ```xml
 <metadata>
-  <vr:audio xmlns:vr="urn:vector-reel:v1" sampleRate="16000" hop="512" profile="q9" samples="16000">
+  <vr:audio xmlns:vr="urn:code-av:v1" sampleRate="16000" hop="512" profile="q9" samples="16000">
     <vr:band from="80" end="120" knots="0:-100 4:-82 16:-120"/>
     <vr:group gainDb="-20">
       <vr:cosine at="0.032" gainOffsetDb="1" bins="27:-3,2 42:6"/>
