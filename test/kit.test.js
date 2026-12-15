@@ -1,5 +1,9 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { parseScene } from '../src/scene.js';
 import {
   rng,
@@ -16,6 +20,8 @@ import {
   scene,
 } from '../src/kit.js';
 
+const dir = mkdtempSync(join(tmpdir(), 'reel-kit-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
 const size = [320, 180];
 const check = (s) => parseScene(JSON.stringify(s));
 
@@ -162,4 +168,11 @@ test('Chromium accepts kit timing and the camera centres its target', async () =
   } finally {
     await engine.close();
   }
+});
+
+test('examples/dusk-harbor.json is what its generator writes', () => {
+  const out = join(dir, 'dusk-harbor.json');
+  execFileSync(process.execPath, ['examples/dusk-harbor.js', out]);
+  assert.equal(readFileSync(out, 'utf8'), readFileSync('examples/dusk-harbor.json', 'utf8'));
+  assert.equal(check(JSON.parse(readFileSync(out, 'utf8'))).scene.duration, 8);
 });
