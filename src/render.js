@@ -96,6 +96,103 @@ export async function frame(page, time) {
   return page.screenshot({ type: 'png', omitBackground: true, timeout: 12000 });
 }
 
+export const inlineBytes = 3e6;
+const gap = 6;
+
+// Choose the full-row grid whose sheet aspect is closest to 4:3.
+function grid(n, w, h) {
+  let best;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    if (Math.ceil(n / rows) !== cols) continue;
+    const miss = Math.abs(Math.log((cols * w) / (rows * h) / (4 / 3)));
+    if (!best || miss < best.miss) best = { cols, rows, miss };
+  }
+  return best;
+}
+
+function tile(pngs, cols, rows, w, h) {
+  const p = spawnSync(
+    ffmpeg,
+    [
+      '-v',
+      'error',
+      '-f',
+      'image2pipe',
+      '-c:v',
+      'png',
+      '-i',
+      'pipe:0',
+      '-vf',
+      `scale=${w}:${h}:flags=lanczos,format=rgb24,tile=${cols}x${rows}:padding=${gap}:margin=${gap}:color=0x16161c`,
+      '-frames:v',
+      '1',
+      '-c:v',
+      'png',
+      '-f',
+      'image2pipe',
+      'pipe:1',
+    ],
+    { input: Buffer.concat(pngs), maxBuffer: 64 * 1024 * 1024, timeout: 30000, windowsHide: true },
+  );
+  if (p.error || p.status !== 0)
+    throw Error(
+      'FFmpeg could not tile the sheet. ' + (p.error?.message || p.stderr.toString().slice(0, 500)),
+    );
+  return p.stdout;
+}
+
+// Label each capture with a renderer-owned overlay that never reaches the exported SVG.
+async function sheet(page, art, times) {
+  const pngs = [];
+  for (const t of times) {
+    await page.evaluate((text) => {
+      const ns = 'http://www.w3.org/2000/svg',
+        root = document.documentElement;
+      const { width, height } = root.viewBox.baseVal;
+      const size = 0.06 * Math.min(width, height);
+      const make = (name, attrs) => {
+        const el = document.createElementNS(ns, name);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        return el;
+      };
+      const g = make('g', {}),
+        box = make('rect', {
+          x: size * 0.4,
+          y: size * 0.4,
+          height: size * 1.5,
+          rx: size * 0.3,
+          fill: '#0b0b10',
+          'fill-opacity': 0.78,
+        }),
+        label = make('text', {
+          x: size * 0.9,
+          y: size * 1.15,
+          'font-size': size,
+          'font-family': 'system-ui, sans-serif',
+          'font-weight': 600,
+          'dominant-baseline': 'central',
+          fill: '#f4f4f6',
+        });
+      label.textContent = text;
+      g.append(box, label);
+      root.append(g);
+      box.setAttribute('width', label.getComputedTextLength() + size);
+      window.codeAvLabel = g;
+    }, t + ' s');
+    pngs.push(await frame(page, t));
+    await page.evaluate(() => window.codeAvLabel.remove());
+  }
+  const { cols, rows } = grid(times.length, art.w, art.h);
+  // Shrink the tiles until the sheet fits 1920 px and the inline image limit.
+  let w = Math.min(art.w, Math.floor((1920 - gap * (cols + 1)) / cols));
+  for (; w >= 32; w = Math.floor(w * 0.8)) {
+    const png = tile(pngs, cols, rows, w, Math.round((w * art.h) / art.w));
+    if (png.length < inlineBytes) return png;
+  }
+  throw Error('Contact sheet too detailed to inline. Use fewer frames.');
+}
+
 async function movie(page, scene, files, progress) {
   // Capture each exact SVG time. Chromium's fast PNG setting avoids a second costly deflate pass.
   const session = await page.context().newCDPSession(page);
@@ -184,12 +281,21 @@ async function movie(page, scene, files, progress) {
   }
 }
 
-export async function render(input, { mode = 'export', time = 0, progress } = {}) {
+export async function render(input, { mode = 'export', time = 0, frames = 1, progress } = {}) {
   const parsed = parseScene(input);
   const { scene, art } = parsed;
   if (!['check', 'preview', 'export'].includes(mode)) throw Error('Use check, preview or export.');
   if (!Number.isFinite(time) || time < 0 || (scene.duration ? time >= scene.duration : time !== 0))
     throw Error('Choose a frame time inside the timeline.');
+  if (!Number.isInteger(frames) || frames < 1 || frames > 16)
+    throw Error('Choose a whole number of sheet frames from 1 to 16.');
+  if (frames > 1 && mode !== 'preview') throw Error('Contact sheets need preview mode.');
+  if (frames > 1 && !scene.duration)
+    throw Error('A still has one frame. Use frames 1, or add a duration for a contact sheet.');
+  const sheetTimes =
+    frames > 1
+      ? Array.from({ length: frames }, (_, i) => +(((i + 0.5) * scene.duration) / frames).toFixed(3))
+      : undefined;
   const summary = {
     title: scene.title,
     width: art.w,
@@ -236,6 +342,10 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
     writeFileSync(files.svg, svg);
     writeFileSync(files.source, JSON.stringify(scene, null, 2) + '\n');
     writeFileSync(files.png, await frame(page, time));
+    if (sheetTimes) {
+      files.sheet = join(dir, 'sheet.png');
+      writeFileSync(files.sheet, await sheet(page, art, sheetTimes));
+    }
     if (scene.captions.length) {
       files.srt = join(dir, 'captions.srt');
       writeFileSync(files.srt, subtitles(scene.captions));
@@ -249,7 +359,7 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
       await movie(page, scene, files, progress);
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
-    return { ...summary, id: basename(dir), mode, time, files };
+    return { ...summary, id: basename(dir), mode, time, files, sheetTimes };
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
