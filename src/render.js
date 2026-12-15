@@ -87,13 +87,16 @@ export async function canvas(engine, svg, w, h, interactive = false, policy = ''
   return { page, sizes, errors };
 }
 
+// setCurrentTime takes a 32-bit float and Chromium keeps whole microseconds, so an exact seek can land early.
+const SEEK_PAST_SECONDS = 1e-5;
+
 export async function frame(page, time) {
   await page.evaluate((t) => {
     const svg = document.documentElement;
     svg.pauseAnimations();
     svg.setCurrentTime(t);
     svg.getBoundingClientRect();
-  }, time);
+  }, time + SEEK_PAST_SECONDS);
   return page.screenshot({ type: 'png', omitBackground: true, timeout: 12000 });
 }
 
@@ -154,7 +157,7 @@ async function sheet(engine, page, art, times) {
       svg.pauseAnimations();
       svg.setCurrentTime(t);
       svg.getBoundingClientRect();
-    }, t);
+    }, t + SEEK_PAST_SECONDS);
     const { data } = await session.send('Page.captureScreenshot', {
       format: 'png',
       clip: { x: 0, y: 0, width: art.w, height: art.h, scale: w / art.w },
@@ -256,7 +259,7 @@ async function movie(page, scene, files, progress) {
   try {
     for (let i = 0; i < count; i++) {
       if (pipeError || child.exitCode !== null) throw Error(stderr || 'FFmpeg stopped early.');
-      await page.evaluate((t) => document.documentElement.setCurrentTime(t), i / scene.fps);
+      await page.evaluate((t) => document.documentElement.setCurrentTime(t), i / scene.fps + SEEK_PAST_SECONDS);
       const { data } = await session.send('Page.captureScreenshot', {
         format: 'png',
         optimizeForSpeed: true,
