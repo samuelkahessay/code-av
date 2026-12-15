@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseScene, subtitles } from '../src/scene.js';
 import { sample } from '../src/guide.js';
-import { score } from '../src/media.js';
-import { basis, encode, decode, wav } from '../src/audio.js';
+import { sources } from '../src/media.js';
+import { basis, encode, decode, mix, wav } from '../src/audio.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 const dir = mkdtempSync(join(tmpdir(), 'reel-tests-'));
@@ -176,7 +176,8 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
         { timeout: 3000 },
       );
       const samples = await page.evaluate(() => window.sound);
-      const { track } = score(parseScene(JSON.stringify(example)).scene, dir);
+      const { scene } = parseScene(JSON.stringify(example));
+      const { track } = mix(scene.duration, sources(scene, dir), scene.audioProfile);
       assert.equal(samples.length, 16000);
       assert.deepEqual(samples, Array.from(decode(track, table)));
       await page.keyboard.press('Space');

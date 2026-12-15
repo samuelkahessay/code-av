@@ -212,14 +212,6 @@ export function mix(duration, tracks, profile) {
   const pcm = new Float32Array(Math.round(duration * MASTER_RATE));
   for (const { cue, data } of tracks) {
     const off = Math.round(cue.at * MASTER_RATE);
-    if (off + data.length > pcm.length + 1)
-      throw Error(
-        'Audio at ' +
-          cue.at +
-          's ends at ' +
-          ((off + data.length) / MASTER_RATE).toFixed(3) +
-          's. Increase duration or shorten the cue.',
-      );
     for (let i = 0; i < data.length && off + i < pcm.length; i++) pcm[off + i] += cue.volume * data[i];
   }
   let peak = 0;

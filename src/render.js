@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parseScene, subtitles } from './scene.js';
-import { ffmpeg, paths, setup, score } from './media.js';
+import { ffmpeg, paths, setup, sources, spoken as measure } from './media.js';
 import { makeSvg } from './document.js';
-import { wav, MASTER_RATE } from './audio.js';
+import { mix, wav, MASTER_RATE } from './audio.js';
 
 export async function browser() {
   const args = { headless: true, chromiumSandbox: true, timeout: 15000 };
@@ -282,8 +282,7 @@ async function movie(page, scene, files, progress) {
 }
 
 export async function render(input, { mode = 'export', time = 0, frames = 1, progress } = {}) {
-  const parsed = parseScene(input);
-  const { scene, art } = parsed;
+  const { scene, art } = parseScene(input);
   if (!['check', 'preview', 'export'].includes(mode)) throw Error('Use check, preview or export.');
   if (!Number.isFinite(time) || time < 0 || (scene.duration ? time >= scene.duration : time !== 0))
     throw Error('Choose a frame time inside the timeline.');
@@ -322,9 +321,13 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       svg: join(dir, 'scene.svg'),
       png: join(dir, 'frame.png'),
     };
-    const { master, track } = mode === 'export' ? score(scene, tmp) : {};
+    const tracks = sources(scene, tmp),
+      spoken = measure(tracks);
+    const shown = { scene, art };
+    const { master, track } =
+      mode === 'export' && tracks.length ? mix(scene.duration, tracks, scene.audioProfile) : {};
     engine = await browser();
-    const { page, sizes, errors } = await canvas(engine, makeSvg(parsed, null, false), art.w, art.h);
+    const { page, sizes, errors } = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
     if (sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
       throw Error('Caption too long to read. Split the line into shorter timed cues.');
     await page.evaluate(
@@ -335,7 +338,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       sizes,
     );
     let index = 0;
-    const svg = makeSvg(parsed, track).replace(
+    const svg = makeSvg(shown, track).replace(
       /(data-caption-width="[^"]+"[^>]*font-size=")[^"]+"/g,
       (_, pre) => pre + sizes[index++] + '"',
     );
@@ -359,7 +362,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       await movie(page, scene, files, progress);
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
-    return { ...summary, id: basename(dir), mode, time, files, sheetTimes };
+    return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken };
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
