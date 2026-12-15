@@ -50,6 +50,33 @@ test('q31 keeps a voiced signal at least 8 dB cleaner than q9', () => {
   assert.throws(() => encode(voice, 'q12'), /Unknown audio profile/);
 });
 
+test('export writes the master mix as 48 kHz mono WAV and MP4 audio', async () => {
+  const { files } = await render(scene());
+  const buf = readFileSync(files.wav);
+  assert.equal(buf.readUInt16LE(22), 1);
+  assert.equal(buf.readUInt32LE(24), 48000);
+  assert.equal(buf.readUInt16LE(34), 16);
+  const pcm = Float64Array.from({ length: (buf.length - 44) / 2 }, (_, i) => buf.readInt16LE(44 + 2 * i));
+  assert.equal(pcm.length, 48000);
+  assert.ok(pcm.slice(0, 4790).every((x) => x === 0) && pcm.slice(43210).every((x) => x === 0));
+  // Between attack and release, fit gain and phase of a 1 kHz sine over 600 whole periods.
+  const steady = pcm.slice(6000, 6000 + 48 * 600);
+  let a = 0,
+    b = 0;
+  steady.forEach((x, i) => {
+    a += (2 * x * Math.sin((2 * Math.PI * i) / 48)) / steady.length;
+    b += (2 * x * Math.cos((2 * Math.PI * i) / 48)) / steady.length;
+  });
+  const ideal = steady.map((_, i) => a * Math.sin((2 * Math.PI * i) / 48) + b * Math.cos((2 * Math.PI * i) / 48));
+  assert.ok(snr(ideal, steady) > 40);
+  const { streams } = JSON.parse(
+    execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', files.mp4]),
+  );
+  const sound = streams.find((s) => s.codec_type === 'audio');
+  assert.equal(sound.sample_rate, '48000');
+  assert.equal(sound.channels, 1);
+});
+
 test('a q9 scene exports profile q9 and plays the samples Node decodes', async () => {
   const source = scene({ audioProfile: 'q9' });
   const { files } = await render(source);

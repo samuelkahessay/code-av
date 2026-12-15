@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseScene, subtitles } from '../src/scene.js';
 import { sample } from '../src/guide.js';
+import { score } from '../src/media.js';
 import { basis, encode, decode, wav } from '../src/audio.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -57,7 +58,7 @@ test('q9 overlap-add, first and last hop, run length, amplitude rule', () => {
     hi = synth(-6);
   assert.ok(hi.some((x) => x > 0.01));
   for (let i = 0; i < 1024; i++) assert.equal(lo[i] * 4, hi[i]);
-  assert.equal(wav(y).length, 32044);
+  assert.equal(wav(y, 16000).length, 32044);
 });
 test('local artwork, multiline fenced JSON and Unicode SRT', () => {
   assert.equal(parseScene('\x60\x60\x60json\n' + JSON.stringify(example) + '\n\x60\x60\x60').art.w, 320);
@@ -175,10 +176,9 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
         { timeout: 3000 },
       );
       const samples = await page.evaluate(() => window.sound);
-      const buf = readFileSync(files.wav);
+      const { track } = score(parseScene(JSON.stringify(example)).scene, dir);
       assert.equal(samples.length, 16000);
-      for (let i = 0; i < 16000; i++)
-        assert.equal(Math.round(samples[i] * 32767) || 0, buf.readInt16LE(44 + i * 2));
+      assert.deepEqual(samples, Array.from(decode(track, table)));
       await page.keyboard.press('Space');
       assert.equal(await page.evaluate(() => document.documentElement.animationsPaused()), true);
       await page.keyboard.press('r');
@@ -194,7 +194,7 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
     );
     assert.equal(still.files.mp4, undefined);
     assert.doesNotMatch(readFileSync(still.files.svg, 'utf8'), /<script/);
-    writeFileSync(join(dir, 'audio', 'cue.wav'), wav(audio));
+    writeFileSync(join(dir, 'audio', 'cue.wav'), wav(audio, 16000));
     const fileSource = {
       ...example,
       audio: [{ type: 'file', file: 'cue.wav', at: 0.05, offset: 0.2, duration: 0.5 }],
