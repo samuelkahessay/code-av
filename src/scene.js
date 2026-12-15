@@ -304,7 +304,7 @@ export function resolveCaptions(scene, spoken) {
   all.forEach((c, i) => {
     if (c.cue == null) return;
     const hold = Math.min(c.end + HOLD_SECONDS, scene.duration, all[i + 1]?.start ?? Infinity);
-    c.end = +Math.max(c.end, hold).toFixed(3);
+    c.end = Math.min(scene.duration, Math.max(c.end, hold));
   });
   checkCaptionOrder(all, scene.duration);
   return all.map(({ cue, ...c }) => c);

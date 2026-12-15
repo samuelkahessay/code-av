@@ -154,3 +154,22 @@ test('a speech cue with an empty caption captions its own text', { skip: process
   assert.match(readFileSync(result.files.srt, 'utf8'), /--> .*\nGood morning\.\n$/);
   assert.ok(boxPixel(result.files.png) < 200);
 });
+test('a hold is cut at the exact boundary, even when a measured time was rounded past it', () => {
+  const cut = (duration, captions, spoken) =>
+    resolveCaptions(
+      parseScene(
+        JSON.stringify({
+          svg: '<svg viewBox="0 0 320 180"/>',
+          duration,
+          captions,
+          audio: [{ type: 'file', file: 'take.wav', caption: { text: 'Soon' } }],
+        }),
+      ).scene,
+      spoken,
+    );
+  assert.equal(cut(0.971792, [], [{ cue: 0, start: 0, end: 0.86 }])[0].end, 0.971792);
+  assert.equal(cut(0.971792, [], [{ cue: 0, start: 0, end: 0.972 }])[0].end, 0.971792);
+  const next = 28 / 24;
+  const both = cut(4, [{ start: next, end: 2, text: 'Later' }], [{ cue: 0, start: 0.35, end: 0.97 }]);
+  assert.equal(both[0].end, next);
+});
