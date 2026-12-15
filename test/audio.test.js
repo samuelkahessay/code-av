@@ -68,7 +68,8 @@ test('export writes the master mix as 48 kHz mono WAV and MP4 audio', async () =
     b += (2 * x * Math.cos((2 * Math.PI * i) / 48)) / steady.length;
   });
   const ideal = steady.map((_, i) => a * Math.sin((2 * Math.PI * i) / 48) + b * Math.cos((2 * Math.PI * i) / 48));
-  assert.ok(snr(ideal, steady) > 40);
+  // The 16-bit master reaches about 95 dB here and the q31 codec path about 53 dB.
+  assert.ok(snr(ideal, steady) > 70);
   const { streams } = JSON.parse(
     execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', files.mp4]),
   );
