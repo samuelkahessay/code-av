@@ -4,10 +4,10 @@ import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { parseScene, subtitles } from './scene.js';
-import { ffmpeg, paths, setup, score } from './media.js';
+import { parseScene, resolveCaptions, subtitles } from './scene.js';
+import { ffmpeg, paths, report, setup, sources, spoken as measure } from './media.js';
 import { makeSvg } from './document.js';
-import { wav } from './audio.js';
+import { mix, wav, MASTER_RATE } from './audio.js';
 
 export async function browser() {
   const args = { headless: true, chromiumSandbox: true, timeout: 15000 };
@@ -41,7 +41,7 @@ export async function doctor() {
 }
 
 // No HTTP server. The browser is isolated and receives one in-memory XML response.
-export async function canvas(engine, svg, w, h, interactive = false) {
+export async function canvas(engine, svg, w, h, interactive = false, policy = '') {
   const page = await engine.newPage({
     viewport: { width: w, height: h },
     offline: true,
@@ -56,7 +56,8 @@ export async function canvas(engine, svg, w, h, interactive = false) {
           headers: {
             'Content-Security-Policy':
               "default-src 'none'; style-src 'unsafe-inline'; script-src " +
-              (interactive ? "'unsafe-inline'" : "'none'"),
+              (interactive ? "'unsafe-inline'" : "'none'") +
+              policy,
           },
         })
       : route.abort(),
@@ -94,6 +95,94 @@ export async function frame(page, time) {
     svg.getBoundingClientRect();
   }, time);
   return page.screenshot({ type: 'png', omitBackground: true, timeout: 12000 });
+}
+
+export const inlineBytes = 3e6;
+const gap = 6;
+
+function grid(n, w, h) {
+  let best;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    if (Math.ceil(n / rows) !== cols) continue;
+    const miss = Math.abs(Math.log((cols * w) / (rows * h) / (4 / 3)));
+    if (!best || miss < best.miss) best = { cols, rows, miss };
+  }
+  return best;
+}
+
+// The sheet is its own document: tiles are images and labels sit in sheet coordinates,
+// so nothing in the scene can move, hide or restyle a label.
+function sheetSvg(shots, times, cols, rows, w, h) {
+  const size = 0.06 * Math.min(w, h);
+  const tiles = shots.map((data, i) => {
+    const x = gap + (i % cols) * (w + gap),
+      y = gap + Math.floor(i / cols) * (h + gap);
+    return (
+      `<svg x="${x}" y="${y}" width="${w}" height="${h}">` +
+      `<image width="${w}" height="${h}" preserveAspectRatio="none" href="data:image/png;base64,${data}"/>` +
+      `<rect x="${size * 0.4}" y="${size * 0.4}" height="${size * 1.5}" rx="${size * 0.3}" fill="#0b0b10" fill-opacity=".78"/>` +
+      `<text x="${size * 0.9}" y="${size * 1.15}" font-size="${size}" font-family="system-ui, sans-serif" font-weight="600" dominant-baseline="central" fill="#f4f4f6">${times[i]} s</text>` +
+      '</svg>'
+    );
+  });
+  const W = cols * w + (cols + 1) * gap,
+    H = rows * h + (rows + 1) * gap;
+  return {
+    W,
+    H,
+    svg:
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">` +
+      `<rect width="${W}" height="${H}" fill="#16161c"/>` +
+      tiles.join('') +
+      '</svg>',
+  };
+}
+
+// Frames are composited over black, as in the MP4.
+async function sheet(engine, page, art, times) {
+  const { cols, rows } = grid(times.length, art.w, art.h);
+  let w = Math.min(art.w, Math.floor((1920 - gap * (cols + 1)) / cols));
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDefaultBackgroundColorOverride', {
+    color: { r: 0, g: 0, b: 0, a: 1 },
+  });
+  const shots = [];
+  for (const t of times) {
+    await page.evaluate((t) => {
+      const svg = document.documentElement;
+      svg.pauseAnimations();
+      svg.setCurrentTime(t);
+      svg.getBoundingClientRect();
+    }, t);
+    const { data } = await session.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: 0, y: 0, width: art.w, height: art.h, scale: w / art.w },
+    });
+    shots.push(data);
+  }
+  await session.send('Emulation.setDefaultBackgroundColorOverride', {});
+  await session.detach();
+  for (;;) {
+    const { W, H, svg } = sheetSvg(shots, times, cols, rows, w, Math.round((w * art.h) / art.w));
+    const { page: board } = await canvas(engine, svg, W, H, false, '; img-src data:');
+    try {
+      await board.evaluate(async () => {
+        await Promise.all(Array.from(document.querySelectorAll('image'), (image) => image.decode()));
+        for (const text of document.querySelectorAll('text'))
+          text.previousElementSibling.setAttribute(
+            'width',
+            text.getComputedTextLength() + +text.getAttribute('font-size'),
+          );
+      });
+      const png = await board.screenshot({ type: 'png', timeout: 12000 });
+      if (png.length < inlineBytes) return png;
+    } finally {
+      await board.close();
+    }
+    w = Math.floor(w * 0.8);
+    if (w < 32) throw Error('Contact sheet too detailed to inline. Use fewer frames.');
+  }
 }
 
 async function movie(page, scene, files, progress) {
@@ -184,12 +273,20 @@ async function movie(page, scene, files, progress) {
   }
 }
 
-export async function render(input, { mode = 'export', time = 0, progress } = {}) {
-  const parsed = parseScene(input);
-  const { scene, art } = parsed;
+export async function render(input, { mode = 'export', time = 0, frames = 1, progress } = {}) {
+  const { scene, art } = parseScene(input);
   if (!['check', 'preview', 'export'].includes(mode)) throw Error('Use check, preview or export.');
   if (!Number.isFinite(time) || time < 0 || (scene.duration ? time >= scene.duration : time !== 0))
     throw Error('Choose a frame time inside the timeline.');
+  if (!Number.isInteger(frames) || frames < 1 || frames > 16)
+    throw Error('Choose a whole number of sheet frames from 1 to 16.');
+  if (frames > 1 && mode !== 'preview') throw Error('Contact sheets need preview mode.');
+  if (frames > 1 && !scene.duration)
+    throw Error('A still has one frame. Use frames 1, or add a duration for a contact sheet.');
+  const sheetTimes =
+    frames > 1
+      ? Array.from({ length: frames }, (_, i) => +(((i + 0.5) * scene.duration) / frames).toFixed(3))
+      : undefined;
   const summary = {
     title: scene.title,
     width: art.w,
@@ -197,7 +294,7 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
     duration: scene.duration ?? 0,
     fps: scene.fps,
     audioCues: scene.audio.length,
-    captions: scene.captions.length,
+    captions: scene.captions.length + scene.audio.filter((a) => a.caption).length,
   };
   if (mode === 'check') return summary;
   setup();
@@ -216,9 +313,14 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
       svg: join(dir, 'scene.svg'),
       png: join(dir, 'frame.png'),
     };
-    const { track, wave } = mode === 'export' ? score(scene, tmp) : {};
+    const tracks = sources(scene, tmp),
+      spoken = measure(tracks);
+    const captions = resolveCaptions(scene, spoken),
+      shown = { scene: { ...scene, captions }, art };
+    const { master, track } =
+      mode === 'export' && tracks.length ? mix(scene.duration, tracks, scene.audioProfile) : {};
     engine = await browser();
-    const { page, sizes, errors } = await canvas(engine, makeSvg(parsed, null, false), art.w, art.h);
+    const { page, sizes, errors } = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
     if (sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
       throw Error('Caption too long to read. Split the line into shorter timed cues.');
     await page.evaluate(
@@ -229,27 +331,31 @@ export async function render(input, { mode = 'export', time = 0, progress } = {}
       sizes,
     );
     let index = 0;
-    const svg = makeSvg(parsed, track).replace(
+    const svg = makeSvg(shown, track).replace(
       /(data-caption-width="[^"]+"[^>]*font-size=")[^"]+"/g,
       (_, pre) => pre + sizes[index++] + '"',
     );
     writeFileSync(files.svg, svg);
     writeFileSync(files.source, JSON.stringify(scene, null, 2) + '\n');
     writeFileSync(files.png, await frame(page, time));
-    if (scene.captions.length) {
-      files.srt = join(dir, 'captions.srt');
-      writeFileSync(files.srt, subtitles(scene.captions));
+    if (sheetTimes) {
+      files.sheet = join(dir, 'sheet.png');
+      writeFileSync(files.sheet, await sheet(engine, page, art, sheetTimes));
     }
-    if (wave) {
+    if (captions.length) {
+      files.srt = join(dir, 'captions.srt');
+      writeFileSync(files.srt, subtitles(captions));
+    }
+    if (master) {
       files.wav = join(dir, 'sound.wav');
-      writeFileSync(files.wav, wav(wave));
+      writeFileSync(files.wav, wav(master, MASTER_RATE));
     }
     if (mode === 'export' && scene.duration) {
       files.mp4 = join(dir, 'movie.mp4');
       await movie(page, scene, files, progress);
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
-    return { ...summary, id: basename(dir), mode, time, files };
+    return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken: report(spoken) };
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;

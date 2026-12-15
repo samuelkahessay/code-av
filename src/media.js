@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { mix, signal, RATE } from './audio.js';
+import { signal, voiced, MASTER_RATE } from './audio.js';
 
 const defaultHome = join(homedir(), 'Movies', 'CodeAV');
 const oldHome = join(homedir(), 'Movies', 'VectorReel');
@@ -45,15 +45,14 @@ export function voices() {
     ),
   ];
 }
-function source(cue, dir, i) {
+function source(cue, dir, i, installed) {
   if (cue.type === 'tone' || cue.type === 'noise') return signal(cue);
   let input;
   if (cue.type === 'speech') {
     if (process.platform !== 'darwin')
       throw Error('Built-in speech needs macOS. Use type file with a recording on this system.');
-    const installed = voices();
-    const matches = installed.filter((v) => v.startsWith(cue.voice + ' ('));
-    const voice = installed.includes(cue.voice) ? cue.voice : matches.length === 1 ? matches[0] : null;
+    const matches = installed().filter((v) => v.startsWith(cue.voice + ' ('));
+    const voice = installed().includes(cue.voice) ? cue.voice : matches.length === 1 ? matches[0] : null;
     if (!voice)
       throw Error('Voice not installed or ambiguous. Check the voices command or use a file cue.');
     if (/\[\[|\]\]/.test(cue.text)) throw Error('Use plain speech without voice control commands.');
@@ -85,7 +84,7 @@ function source(cue, dir, i) {
       '-ac',
       '1',
       '-ar',
-      String(RATE),
+      String(MASTER_RATE),
       '-f',
       'f32le',
       'pipe:1',
@@ -95,14 +94,39 @@ function source(cue, dir, i) {
   if (!pcm.length) throw Error('Empty sound at ' + cue.at + 's. Check the offset or voice.');
   return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
 }
-export function score(scene, dir) {
-  if (!scene.audio.length) return {};
-  let samples = 0;
-  const tracks = scene.audio.map((cue, i) => {
-    const data = source(cue, dir, i);
-    if ((samples += data.length) > RATE * 360)
+export function sources(scene, dir) {
+  let samples = 0,
+    list;
+  const installed = () => (list ??= voices());
+  return scene.audio.map((cue, i) => {
+    const data = source(cue, dir, i, installed);
+    if ((samples += data.length) > MASTER_RATE * 360)
       throw Error('More than 360 seconds of overlapping audio.');
+    const end = Math.round(cue.at * MASTER_RATE) + data.length;
+    if (end > Math.round(scene.duration * MASTER_RATE) + 1)
+      throw Error(
+        'Audio cue ' +
+          i +
+          ' at ' +
+          cue.at +
+          's ends at ' +
+          (end / MASTER_RATE).toFixed(3) +
+          's. Increase duration or shorten the cue.',
+      );
     return { cue, data };
   });
-  return mix(scene.duration, tracks);
 }
+
+export function spoken(tracks) {
+  return tracks.flatMap(({ cue, data }, i) => {
+    if (cue.type !== 'speech' && cue.type !== 'file') return [];
+    const span = voiced(data, MASTER_RATE);
+    if (!span)
+      throw Error('Audio cue ' + i + ' at ' + cue.at + 's is silent. Check the offset, voice or file.');
+    return [{ cue: i, start: cue.at + span[0], end: cue.at + span[1] }];
+  });
+}
+
+// Captions keep the measured times. Results report them to the millisecond.
+export const report = (spans) =>
+  spans.map(({ cue, start, end }) => ({ cue, start: +start.toFixed(3), end: +end.toFixed(3) }));
