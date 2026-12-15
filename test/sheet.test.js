@@ -1,0 +1,97 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'reel-sheet-'));
+process.env.CODE_AV_HOME = dir;
+after(() => rmSync(dir, { recursive: true, force: true }));
+const { render } = await import('../src/render.js');
+const doc = (s) => '<svg viewBox="0 0 320 180">' + s + '</svg>';
+const moving = JSON.stringify({
+  title: 'Sheet',
+  duration: 1,
+  fps: 12,
+  svg: doc(
+    '<circle r="18" fill="red" cy="50" cx="30"><animate attributeName="cx" values="30;290" dur="1s"/></circle>',
+  ),
+});
+const rgb = (file, pix = 'rgb24') =>
+  execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-pix_fmt', pix, '-f', 'rawvideo', '-'], {
+    maxBuffer: 1 << 24,
+  });
+const size = (file) =>
+  execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file])
+    .toString()
+    .trim();
+
+test('preview contact sheet tiles evenly spaced, labeled frames in reading order', async () => {
+  const result = await render(moving, { mode: 'preview', frames: 6, time: 0.5 });
+  assert.deepEqual(result.sheetTimes, [0.083, 0.25, 0.417, 0.583, 0.75, 0.917]);
+  // Two columns of 320 by 180 tiles in three rows, with a 6 px gap and margin.
+  const gap = 6,
+    width = 2 * 320 + 3 * gap;
+  assert.equal(size(result.files.sheet), width + ',' + (3 * 180 + 4 * gap));
+  const bytes = rgb(result.files.sheet);
+  const centers = result.sheetTimes.map((t, i) => {
+    const x0 = gap + (i % 2) * (320 + gap),
+      y = gap + Math.floor(i / 2) * (180 + gap) + 50;
+    const red = [];
+    for (let x = 0; x < 320; x++) {
+      const p = (y * width + x0 + x) * 3;
+      if (bytes[p] > 200 && bytes[p + 1] < 80) red.push(x);
+    }
+    assert.ok(red.length, 'circle visible in tile ' + i);
+    const center = (red[0] + red.at(-1)) / 2;
+    assert.ok(Math.abs(center - (30 + 260 * t)) < 4, `tile ${i} center ${center} at ${t}s`);
+    return center;
+  });
+  for (let i = 1; i < centers.length; i++) assert.ok(centers[i] > centers[i - 1]);
+  // Light label text sits in the top left corner of the first tile.
+  let light = 0;
+  for (let y = gap; y < gap + 24; y++)
+    for (let x = gap; x < gap + 80; x++) if (bytes[(y * width + x) * 3 + 2] > 200) light++;
+  assert.ok(light > 20, 'label drawn');
+  // The label belongs to the sheet only: the single frame and exported SVG stay clean.
+  assert.equal(size(result.files.png), '320,180');
+  assert.equal(rgb(result.files.png, 'rgba')[(12 * 320 + 12) * 4 + 3], 0);
+  assert.doesNotMatch(readFileSync(result.files.svg, 'utf8'), /0\.083|<rect/);
+});
+
+test('contact sheets need a timed scene in preview mode', async () => {
+  const still = doc('<text x="10" y="40">Still</text>');
+  await assert.rejects(render(still, { mode: 'preview', frames: 4 }), /still/i);
+  await assert.rejects(render(moving, { mode: 'export', frames: 4 }), /preview/);
+  await assert.rejects(render(moving, { mode: 'check', frames: 4 }), /preview/);
+  for (const frames of [0, 17, 2.5])
+    await assert.rejects(render(moving, { mode: 'preview', frames }), /1 to 16/);
+  assert.equal((await render(moving, { mode: 'preview' })).files.sheet, undefined);
+});
+
+test('MCP preview returns the contact sheet as its image', async () => {
+  const c = new Client({ name: 'test', version: '1' });
+  await c.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: ['src/mcp.js'],
+      env: { ...process.env, CODE_AV_HOME: dir },
+    }),
+  );
+  try {
+    const res = await c.callTool({
+      name: 'reel_render',
+      arguments: { mode: 'preview', source: moving, frames: 6 },
+    });
+    assert.ok(!res.isError, res.content[0].text);
+    const { files, sheetTimes } = JSON.parse(res.content[0].text);
+    assert.equal(sheetTimes.length, 6);
+    assert.equal(res.content[1].mimeType, 'image/png');
+    assert.equal(res.content[1].data, readFileSync(files.sheet).toString('base64'));
+  } finally {
+    await c.close();
+  }
+});

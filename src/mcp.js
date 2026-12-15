@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { guide } from './guide.js';
-import { render } from './render.js';
+import { render, inlineBytes } from './render.js';
 import { setup, paths, localFile, voices } from './media.js';
 
 setup();
@@ -72,7 +72,7 @@ server.registerTool(
   'reel_render',
   {
     description:
-      'Turn the scene you authored into a standalone SVG, PNG, MP4, sound and captions locally. Use reel_guide for the format. Use preview to visually check frames before export.',
+      'Turn the scene you authored into a standalone SVG, PNG, MP4, sound and captions locally. Use reel_guide for the format. Before export, preview with frames 6 to 9 to see motion and pacing across the whole timeline in one labeled contact sheet, then preview single times to check details.',
     inputSchema: {
       source: z
         .string()
@@ -83,8 +83,17 @@ server.registerTool(
       mode: z
         .enum(['check', 'preview', 'export'])
         .default('export')
-        .describe('Validate only, silent PNG preview, or finished media.'),
+        .describe('Validate only, silent PNG preview or contact sheet, or finished media.'),
       time: z.number().min(0).max(90).default(0).describe('Seconds into the animation for the PNG.'),
+      frames: z
+        .number()
+        .int()
+        .min(1)
+        .max(16)
+        .default(1)
+        .describe(
+          'Preview only. With 2 to 16, returns one contact sheet of evenly spaced frames, each labeled with its time in seconds, in reading order.',
+        ),
       image: z
         .boolean()
         .optional()
@@ -92,7 +101,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  async ({ source, mode, time, image }, extra) => {
+  async ({ source, mode, time, frames, image }, extra) => {
     if (busy)
       return { isError: true, content: [msg('An export is in progress. Retry when it finishes.')] };
     busy = true;
@@ -106,13 +115,14 @@ server.registerTool(
                 method: 'notifications/progress',
                 params: { progressToken: token, progress, total },
               });
-      const result = await render(load(source), { mode, time, progress });
+      const result = await render(load(source), { mode, time, frames, progress });
       const content = [msg(result)];
       if ((image ?? mode === 'preview') && result.files) {
-        const data = readFileSync(result.files.png);
-        if (data.length < 3_000_000)
+        const file = result.files.sheet ?? result.files.png;
+        const data = readFileSync(file);
+        if (data.length < inlineBytes)
           content.push({ type: 'image', mimeType: 'image/png', data: data.toString('base64') });
-        else content.push(msg('PNG exceeds inline size. Review the local frame.png file.'));
+        else content.push(msg('PNG exceeds inline size. Review the local file ' + file));
       }
       return { content };
     } catch (err) {
