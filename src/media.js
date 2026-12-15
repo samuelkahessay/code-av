@@ -104,5 +104,5 @@ export function score(scene, dir) {
       throw Error('More than 360 seconds of overlapping audio.');
     return { cue, data };
   });
-  return mix(scene.duration, tracks);
+  return mix(scene.duration, tracks, scene.audioProfile);
 }

@@ -1,6 +1,8 @@
-// Independent implementation of the MDCT basis and q9 profile, Qwen-SVG §3.3.
+// Independent implementation of the MDCT basis and its profiles, Qwen-SVG §3.3.
 // Shared pure functions are also embedded in the standalone SVG player.
 export const RATE = 16000;
+// A profile name is q followed by its level count.
+export const PROFILES = { q9: 9, q31: 31 };
 const N = 512;
 
 export function basis() {
@@ -19,7 +21,9 @@ export function basis() {
 }
 
 let cache;
-export function encode(pcm) {
+export function encode(pcm, profile) {
+  const levels = PROFILES[profile];
+  if (!levels) throw Error('Unknown audio profile ' + profile);
   const table = (cache ??= basis());
   const groups = [];
   // Our bin edges and noise seed are local choices. The report specifies eleven envelopes.
@@ -49,7 +53,8 @@ export function encode(pcm) {
     const residual = new Float64Array(bands.length),
       counts = new Uint16Array(bands.length);
     for (let k = 0; k < N; k++) {
-      const q = Math.sign(coeff[k]) * Math.min(9, Math.round(9 * Math.sqrt(Math.abs(coeff[k]) * scale)));
+      const q =
+        Math.sign(coeff[k]) * Math.min(levels, Math.round(levels * Math.sqrt(Math.abs(coeff[k]) * scale)));
       if (!q) {
         while (k >= bands[band].end) band++;
         residual[band] += coeff[k] ** 2;
@@ -78,12 +83,18 @@ export function encode(pcm) {
       bins: runs.map(({ k, q }) => k + ':' + q.join(',')).join(' '),
     });
   }
-  return { samples: pcm.length, groups, bands: bands.filter((b) => b.knots.some((k) => k[1] > -120)) };
+  return {
+    samples: pcm.length,
+    profile,
+    groups,
+    bands: bands.filter((b) => b.knots.some((k) => k[1] > -120)),
+  };
 }
 
 export function decode(track, table) {
   const out = new Float32Array(track.samples),
-    n = 512;
+    n = 512,
+    levels = +track.profile.slice(1);
   let seed = 931551;
   const weights = new Float64Array(n);
   const bands = (track.bands || []).map((b) => ({ ...b, cursor: 0 }));
@@ -99,7 +110,7 @@ export function decode(track, table) {
         const [start, values] = run.split(':');
         let k = Number(start);
         for (const q of values.split(',').map(Number)) {
-          weights[k++] = Math.sign(q) * gain * (q / 9) ** 2;
+          weights[k++] = Math.sign(q) * gain * (q / levels) ** 2;
         }
       }
       for (const band of bands) {
@@ -152,7 +163,7 @@ export function signal(cue) {
   return pcm;
 }
 
-export function mix(duration, tracks) {
+export function mix(duration, tracks, profile) {
   const pcm = new Float32Array(Math.round(duration * RATE));
   for (const { cue, data } of tracks) {
     const off = Math.round(cue.at * RATE);
@@ -173,7 +184,7 @@ export function mix(duration, tracks) {
   }
   if (peak < 1e-6) throw Error('Empty or silent audio. Check the selected voice, gain and source.');
   if (peak > 0.87) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.87 / peak;
-  const track = encode(pcm);
+  const track = encode(pcm, profile);
   return { track, wave: decode(track, cache) };
 }
 

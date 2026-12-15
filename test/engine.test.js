@@ -28,7 +28,7 @@ const audio = Float32Array.from(
 );
 const table = basis();
 test('q9 overlap-add, first and last hop, run length, amplitude rule', () => {
-  const encoded = encode(audio),
+  const encoded = encode(audio, 'q9'),
     y = decode(encoded, table);
   assert.equal(y.length, audio.length);
   for (const g of encoded.groups)
@@ -48,6 +48,7 @@ test('q9 overlap-add, first and last hop, run length, amplitude rule', () => {
     decode(
       {
         samples: 1024,
+        profile: 'q9',
         groups: [{ gainDb: -10, frames: [{ at: 0.032, gainOffsetDb: 0, bins: '27:' + q }] }],
       },
       table,
