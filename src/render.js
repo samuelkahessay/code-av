@@ -41,7 +41,7 @@ export async function doctor() {
 }
 
 // No HTTP server. The browser is isolated and receives one in-memory XML response.
-export async function canvas(engine, svg, w, h, interactive = false) {
+export async function canvas(engine, svg, w, h, interactive = false, policy = '') {
   const page = await engine.newPage({
     viewport: { width: w, height: h },
     offline: true,
@@ -56,7 +56,8 @@ export async function canvas(engine, svg, w, h, interactive = false) {
           headers: {
             'Content-Security-Policy':
               "default-src 'none'; style-src 'unsafe-inline'; script-src " +
-              (interactive ? "'unsafe-inline'" : "'none'"),
+              (interactive ? "'unsafe-inline'" : "'none'") +
+              policy,
           },
         })
       : route.abort(),
@@ -110,83 +111,75 @@ function grid(n, w, h) {
   return best;
 }
 
-function tile(pngs, cols, rows, w, h) {
-  const p = spawnSync(
-    ffmpeg,
-    [
-      '-v',
-      'error',
-      '-f',
-      'image2pipe',
-      '-c:v',
-      'png',
-      '-i',
-      'pipe:0',
-      '-vf',
-      `scale=${w}:${h}:flags=lanczos,format=rgb24,tile=${cols}x${rows}:padding=${gap}:margin=${gap}:color=0x16161c`,
-      '-frames:v',
-      '1',
-      '-c:v',
-      'png',
-      '-f',
-      'image2pipe',
-      'pipe:1',
-    ],
-    { input: Buffer.concat(pngs), maxBuffer: 64 * 1024 * 1024, timeout: 30000, windowsHide: true },
-  );
-  if (p.error || p.status !== 0)
-    throw Error(
-      'FFmpeg could not tile the sheet. ' + (p.error?.message || p.stderr.toString().slice(0, 500)),
+// The sheet is its own document: tiles are images and labels sit in sheet coordinates,
+// so nothing in the scene can move, hide or restyle a label.
+function sheetSvg(shots, times, cols, rows, w, h) {
+  const size = 0.06 * Math.min(w, h);
+  const tiles = shots.map((data, i) => {
+    const x = gap + (i % cols) * (w + gap),
+      y = gap + Math.floor(i / cols) * (h + gap);
+    return (
+      `<svg x="${x}" y="${y}" width="${w}" height="${h}">` +
+      `<image width="${w}" height="${h}" preserveAspectRatio="none" href="data:image/png;base64,${data}"/>` +
+      `<rect x="${size * 0.4}" y="${size * 0.4}" height="${size * 1.5}" rx="${size * 0.3}" fill="#0b0b10" fill-opacity=".78"/>` +
+      `<text x="${size * 0.9}" y="${size * 1.15}" font-size="${size}" font-family="system-ui, sans-serif" font-weight="600" dominant-baseline="central" fill="#f4f4f6">${times[i]} s</text>` +
+      '</svg>'
     );
-  return p.stdout;
+  });
+  const W = cols * w + (cols + 1) * gap,
+    H = rows * h + (rows + 1) * gap;
+  return {
+    W,
+    H,
+    svg:
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">` +
+      `<rect width="${W}" height="${H}" fill="#16161c"/>` +
+      tiles.join('') +
+      '</svg>',
+  };
 }
 
-async function sheet(page, art, times) {
-  const pngs = [];
-  for (const t of times) {
-    await page.evaluate((text) => {
-      const ns = 'http://www.w3.org/2000/svg',
-        root = document.documentElement;
-      const { width, height } = root.viewBox.baseVal;
-      const size = 0.06 * Math.min(width, height);
-      const make = (name, attrs) => {
-        const el = document.createElementNS(ns, name);
-        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-        return el;
-      };
-      const g = make('g', {}),
-        box = make('rect', {
-          x: size * 0.4,
-          y: size * 0.4,
-          height: size * 1.5,
-          rx: size * 0.3,
-          fill: '#0b0b10',
-          'fill-opacity': 0.78,
-        }),
-        label = make('text', {
-          x: size * 0.9,
-          y: size * 1.15,
-          'font-size': size,
-          'font-family': 'system-ui, sans-serif',
-          'font-weight': 600,
-          'dominant-baseline': 'central',
-          fill: '#f4f4f6',
-        });
-      label.textContent = text;
-      g.style.cssText = 'all:initial;direction:ltr;unicode-bidi:normal';
-      g.append(box, label);
-      root.append(g);
-      box.setAttribute('width', label.getComputedTextLength() + size);
-      window.codeAvLabel = g;
-    }, t + ' s');
-    pngs.push(await frame(page, t));
-    await page.evaluate(() => window.codeAvLabel.remove());
-  }
+// Frames are composited over black, as in the MP4.
+async function sheet(engine, page, art, times) {
   const { cols, rows } = grid(times.length, art.w, art.h);
   let w = Math.min(art.w, Math.floor((1920 - gap * (cols + 1)) / cols));
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDefaultBackgroundColorOverride', {
+    color: { r: 0, g: 0, b: 0, a: 1 },
+  });
+  const shots = [];
+  for (const t of times) {
+    await page.evaluate((t) => {
+      const svg = document.documentElement;
+      svg.pauseAnimations();
+      svg.setCurrentTime(t);
+      svg.getBoundingClientRect();
+    }, t);
+    const { data } = await session.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: 0, y: 0, width: art.w, height: art.h, scale: w / art.w },
+    });
+    shots.push(data);
+  }
+  await session.send('Emulation.setDefaultBackgroundColorOverride', {});
+  await session.detach();
   for (;;) {
-    const png = tile(pngs, cols, rows, w, Math.round((w * art.h) / art.w));
-    if (png.length < inlineBytes) return png;
+    const { W, H, svg } = sheetSvg(shots, times, cols, rows, w, Math.round((w * art.h) / art.w));
+    const { page: board } = await canvas(engine, svg, W, H, false, '; img-src data:');
+    try {
+      await board.evaluate(async () => {
+        await Promise.all(Array.from(document.querySelectorAll('image'), (image) => image.decode()));
+        for (const text of document.querySelectorAll('text'))
+          text.previousElementSibling.setAttribute(
+            'width',
+            text.getComputedTextLength() + +text.getAttribute('font-size'),
+          );
+      });
+      const png = await board.screenshot({ type: 'png', timeout: 12000 });
+      if (png.length < inlineBytes) return png;
+    } finally {
+      await board.close();
+    }
     w = Math.floor(w * 0.8);
     if (w < 32) throw Error('Contact sheet too detailed to inline. Use fewer frames.');
   }
@@ -347,7 +340,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     writeFileSync(files.png, await frame(page, time));
     if (sheetTimes) {
       files.sheet = join(dir, 'sheet.png');
-      writeFileSync(files.sheet, await sheet(page, art, sheetTimes));
+      writeFileSync(files.sheet, await sheet(engine, page, art, sheetTimes));
     }
     if (captions.length) {
       files.srt = join(dir, 'captions.srt');

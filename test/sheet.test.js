@@ -108,3 +108,35 @@ test('MCP preview returns the contact sheet as its image', async () => {
     await c.close();
   }
 });
+const tiles = (count, cols, at) =>
+  Array.from({ length: count }, (_, i) => at(6 + (i % cols) * 326, 6 + Math.floor(i / cols) * 186));
+test('a fade keeps every tile and shows its opacity over black', async () => {
+  const fade = JSON.stringify({
+    duration: 4,
+    fps: 6,
+    svg: doc('<rect width="320" height="180" fill="#ff8000"><animate attributeName="opacity" values="0;1" dur="4s"/></rect>'),
+  });
+  const result = await render(fade, { mode: 'preview', frames: 4 });
+  assert.equal(size(result.files.sheet), '658,378');
+  const bytes = rgb(result.files.sheet);
+  const red = tiles(4, 2, (x, y) => bytes[((y + 120) * 658 + x + 160) * 3]);
+  result.sheetTimes.forEach((t, i) => assert.ok(Math.abs(red[i] - (255 * t) / 4) < 8, `tile ${i} red ${red[i]}`));
+});
+test('labels stay put when the scene moves its camera or hides its root', async () => {
+  const camera = JSON.stringify({
+    duration: 1,
+    fps: 12,
+    svg:
+      '<svg viewBox="0 0 320 180" transform="translate(-90 0)" opacity="0"><rect width="320" height="180" fill="#804000"/>' +
+      '<animate attributeName="viewBox" values="0 0 320 180;120 60 160 90" dur="1s" fill="freeze"/></svg>',
+  });
+  const result = await render(camera, { mode: 'preview', frames: 4 });
+  const bytes = rgb(result.files.sheet);
+  const light = tiles(4, 2, (x0, y0) => {
+    let n = 0;
+    for (let y = y0; y < y0 + 24; y++)
+      for (let x = x0; x < x0 + 80; x++) if (bytes[(y * 658 + x) * 3 + 2] > 200) n++;
+    return n;
+  });
+  light.forEach((n, i) => assert.ok(n > 20, `label drawn in tile ${i}, ${n} light pixels`));
+});
