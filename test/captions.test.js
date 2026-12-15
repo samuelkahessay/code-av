@@ -11,6 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'code-av-captions-'));
 process.env.CODE_AV_HOME = dir;
 const { render } = await import('../src/render.js');
 const { setup } = await import('../src/media.js');
+const kit = await import('../src/kit.js');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 // Silence, then a tone from `from` to `to` seconds, then silence, over a seeded noise floor.
@@ -138,6 +139,12 @@ test('resolveCaptions holds each voiced caption until the next caption or the du
     () => resolveCaptions(parsed, [{ cue: 0, start: 1.4, end: 1.6 }]),
     /the caption of audio cue 0 at 1\.4s ends at 1\.6s, after the caption at 1\.5s starts/,
   );
+});
+
+test('kit spoken gives the spans a preview reports', async () => {
+  const audio = JSON.parse(scene()).audio;
+  const { spoken } = await render(scene(), { mode: 'preview' });
+  assert.deepEqual(kit.spoken(audio), spoken);
 });
 
 test('a speech cue with an empty caption captions its own text', { skip: process.platform !== 'darwin' }, async () => {

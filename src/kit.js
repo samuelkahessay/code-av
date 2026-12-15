@@ -1,7 +1,10 @@
 // Helpers for scene generator scripts that run with node outside the renderer.
-// Every function returns a string or a plain object. Only save() writes.
-import { writeFileSync } from 'node:fs';
+// Every function returns a string or a plain object. Only save() writes, and only spoken() runs say and ffmpeg.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { esc, parseScene } from './scene.js';
+import { sources, spoken as measure } from './media.js';
 
 export { esc };
 
@@ -302,6 +305,18 @@ export function scene({ title, duration, fps, size: [w, h], background, defs, bo
     body,
   );
   return { title, duration, fps, background, svg, captions, audio };
+}
+
+// The voiced span of each speech and file cue, as a render reports it, to time animation to the voice.
+// Runs say and ffmpeg in a temporary folder. File cues read the audio folder.
+export function spoken(audio) {
+  const { scene } = parseScene(JSON.stringify({ svg: '<svg viewBox="0 0 16 16"/>', duration: 90, audio }));
+  const dir = mkdtempSync(join(tmpdir(), 'code-av-'));
+  try {
+    return measure(sources(scene, dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // Validates like the renderer, then writes pretty JSON.
