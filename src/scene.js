@@ -10,6 +10,8 @@ const line = z
   .max(180)
   .regex(/^[^\r\n]+$/);
 const cue = { at: sec.default(0), volume: z.number().positive().max(2).default(0.75) };
+// A speech cue's caption text defaults to what it says.
+const caption = (text) => z.strictObject({ text, translation: line.optional() }).optional();
 const env = { ...cue, duration: span, attack: span.default(0.025), release: span.default(0.16) };
 const frequency = z.number().min(25).max(7400);
 const hex = z.string().regex(/^#[a-f\d]{6}$/i);
@@ -49,6 +51,7 @@ const schema = z.strictObject({
             .regex(/^[\p{L}\d][\p{L}\d .()_-]{0,65}$/u)
             .default('Samantha'),
           rate: z.number().int().min(70).max(360).default(170),
+          caption: caption(line.optional()),
         }),
         z.strictObject({
           type: z.literal('file'),
@@ -56,6 +59,7 @@ const schema = z.strictObject({
           file: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,124}\.(wav|mp3|m4a|flac|aiff?|ogg)$/i),
           offset: sec.default(0),
           duration: span.optional(),
+          caption: caption(line),
         }),
       ]),
     )
@@ -260,18 +264,53 @@ export function parseScene(raw) {
   if (scene.duration && scene.duration * scene.fps * art.w * art.h > 6e9)
     throw Error('Reduce fps, duration or resolution to stay under 6 billion exported pixels.');
   if (scene.duration && scene.duration * scene.fps < 1) throw Error('Duration is shorter than a frame.');
-  let prev = 0;
-  for (const c of scene.captions) {
-    if (c.start < prev || c.end <= c.start || c.end > scene.duration)
-      throw Error('Captions must be ordered, non-overlapping and inside duration.');
-    prev = c.end;
-  }
+  sequence(scene.captions, scene.duration);
+  scene.audio.forEach((a, i) => {
+    if (a.caption && !a.caption.text && !line.safeParse(a.text).success)
+      throw Error(
+        'Audio cue ' + i + ' text is not one caption line of up to 180 characters. Give caption.text.',
+      );
+  });
   if (scene.audio.filter((c) => ['speech', 'file'].includes(c.type)).length > 32)
     throw Error('Limit 32 recorded or spoken cues.');
   for (const a of scene.audio)
     if (a.at >= scene.duration || a.at + (a.duration ?? 0) > scene.duration + 1e-6)
       throw Error('Audio cue is outside duration at ' + a.at + 's.');
   return { scene, art };
+}
+
+const describe = (c) =>
+  (c.cue == null ? 'the caption' : 'the caption of audio cue ' + c.cue) + ' at ' + c.start + 's';
+
+// Captions must be ordered, non-overlapping and inside duration.
+function sequence(captions, duration) {
+  captions.forEach((c, i) => {
+    const prev = captions[i - 1];
+    if (c.end <= c.start || c.end > duration)
+      throw Error('Caption at ' + c.start + 's must end after it starts and by the duration.');
+    if (prev && c.start < prev.end)
+      throw Error(
+        'Captions overlap: ' + describe(prev) + ' ends at ' + prev.end + 's, after ' + describe(c) + ' starts.',
+      );
+  });
+}
+
+// Authored captions plus one per captioned cue, shown from its voiced start until 0.25 s after its
+// voiced end. The hold stops at the duration and at the next caption. spoken comes from a render.
+export function resolveCaptions(scene, spoken) {
+  const all = [...scene.captions];
+  for (const { cue, start, end } of spoken) {
+    const { caption, text } = scene.audio[cue];
+    if (caption) all.push({ ...caption, start, end, text: caption.text ?? text, cue });
+  }
+  all.sort((a, b) => a.start - b.start);
+  all.forEach((c, i) => {
+    if (c.cue == null) return;
+    const hold = Math.min(c.end + 0.25, scene.duration, all[i + 1]?.start ?? Infinity);
+    c.end = +Math.max(c.end, hold).toFixed(3);
+  });
+  sequence(all, scene.duration);
+  return all.map(({ cue, ...c }) => c);
 }
 
 function stamp(t) {

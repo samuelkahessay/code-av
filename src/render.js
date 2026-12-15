@@ -4,7 +4,7 @@ import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { parseScene, subtitles } from './scene.js';
+import { parseScene, resolveCaptions, subtitles } from './scene.js';
 import { ffmpeg, paths, setup, sources, spoken as measure } from './media.js';
 import { makeSvg } from './document.js';
 import { mix, wav, MASTER_RATE } from './audio.js';
@@ -302,7 +302,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     duration: scene.duration ?? 0,
     fps: scene.fps,
     audioCues: scene.audio.length,
-    captions: scene.captions.length,
+    captions: scene.captions.length + scene.audio.filter((a) => a.caption).length,
   };
   if (mode === 'check') return summary;
   setup();
@@ -323,7 +323,8 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     };
     const tracks = sources(scene, tmp),
       spoken = measure(tracks);
-    const shown = { scene, art };
+    const captions = resolveCaptions(scene, spoken),
+      shown = { scene: { ...scene, captions }, art };
     const { master, track } =
       mode === 'export' && tracks.length ? mix(scene.duration, tracks, scene.audioProfile) : {};
     engine = await browser();
@@ -349,9 +350,9 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       files.sheet = join(dir, 'sheet.png');
       writeFileSync(files.sheet, await sheet(page, art, sheetTimes));
     }
-    if (scene.captions.length) {
+    if (captions.length) {
       files.srt = join(dir, 'captions.srt');
-      writeFileSync(files.srt, subtitles(scene.captions));
+      writeFileSync(files.srt, subtitles(captions));
     }
     if (master) {
       files.wav = join(dir, 'sound.wav');
