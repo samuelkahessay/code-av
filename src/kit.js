@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { esc, parseScene } from './scene.js';
-import { sources, spoken as measure } from './media.js';
+import { report, sources, spoken as measure } from './media.js';
 
 export { esc };
 
@@ -310,7 +310,7 @@ export function spoken(audio) {
   const { scene } = parseScene(JSON.stringify({ svg: '<svg viewBox="0 0 16 16"/>', duration: 90, audio }));
   const dir = mkdtempSync(join(tmpdir(), 'code-av-'));
   try {
-    return measure(sources(scene, dir));
+    return report(measure(sources(scene, dir)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

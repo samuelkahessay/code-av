@@ -193,6 +193,22 @@ test('a cue caption and an authored caption that meet within a millisecond do no
   const before = meet([{ start: 0.5, end: edge, text: 'Before' }], [{ cue: 0, start: 1.208, end: 2 }]);
   assert.deepEqual([before[0].end, before[1].start], [edge, edge]);
   assert.throws(() => meet([{ start: cut, end: 2, text: 'Next' }], [{ cue: 0, start: 0, end: 1.169 }]), /overlap/);
+  const gap = meet([{ start: 0.5, end: cut, text: 'Before' }], [{ cue: 0, start: 1.167, end: 2 }]);
+  assert.deepEqual([gap[0].end, gap[1].start], [cut, cut]);
+});
+test('a cue caption starts on the frame where its voice starts, with no blank frame after an authored caption', async () => {
+  const cut = 28 / 24;
+  writeFileSync(join(dir, 'audio', 'edge.wav'), wav(take(0.5, 0, 0.5), MASTER_RATE));
+  const voice = { type: 'file', file: 'edge.wav', at: cut, caption: { text: 'Second' } };
+  for (const captions of [[], [{ start: 0.5, end: cut, text: 'First' }]]) {
+    const source = scene({ fps: 24, audio: [voice], captions });
+    const at = async (time) => await render(source, { mode: 'preview', time });
+    const [early, meeting, late] = [await at(cut - 0.01), await at(cut), await at(cut + 0.01)];
+    assert.deepEqual(meeting.spoken, [{ cue: 0, start: 1.167, end: 1.667 }]);
+    assert.ok(boxPixel(meeting.files.png) < 200, 'a caption shows on the meeting frame');
+    assert.ok(readFileSync(meeting.files.png).equals(readFileSync(late.files.png)));
+    assert.ok(!readFileSync(meeting.files.png).equals(readFileSync(early.files.png)));
+  }
 });
 test('only the next caption shows on the frame where two captions meet', async () => {
   const cut = 28 / 24;

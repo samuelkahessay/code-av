@@ -302,10 +302,10 @@ export function resolveCaptions(scene, spoken) {
     if (caption) all.push({ ...caption, start, end, text: caption.text ?? text, cue });
   }
   all.sort((a, b) => a.start - b.start);
-  // Measured times are rounded to the millisecond, so a cue that meets an authored caption can miss by less.
+  // Results report measured times to the millisecond, so a caption authored to meet a cue can miss it by less.
   all.forEach((c, i) => {
     const next = all[i + 1];
-    if (!next || c.end <= next.start || c.end - next.start >= SNAP_SECONDS) return;
+    if (!next || Math.abs(c.end - next.start) >= SNAP_SECONDS) return;
     if (c.cue != null) c.end = next.start;
     else if (next.cue != null) next.start = c.end;
   });

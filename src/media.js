@@ -123,6 +123,10 @@ export function spoken(tracks) {
     const span = voiced(data, MASTER_RATE);
     if (!span)
       throw Error('Audio cue ' + i + ' at ' + cue.at + 's is silent. Check the offset, voice or file.');
-    return [{ cue: i, start: +(cue.at + span[0]).toFixed(3), end: +(cue.at + span[1]).toFixed(3) }];
+    return [{ cue: i, start: cue.at + span[0], end: cue.at + span[1] }];
   });
 }
+
+// Captions keep the measured times. Results report them to the millisecond.
+export const report = (spans) =>
+  spans.map(({ cue, start, end }) => ({ cue, start: +start.toFixed(3), end: +end.toFixed(3) }));

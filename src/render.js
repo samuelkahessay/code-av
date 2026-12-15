@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parseScene, resolveCaptions, subtitles } from './scene.js';
-import { ffmpeg, paths, setup, sources, spoken as measure } from './media.js';
+import { ffmpeg, paths, report, setup, sources, spoken as measure } from './media.js';
 import { makeSvg } from './document.js';
 import { mix, wav, MASTER_RATE } from './audio.js';
 
@@ -355,7 +355,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       await movie(page, scene, files, progress);
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
-    return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken };
+    return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken: report(spoken) };
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
