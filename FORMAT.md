@@ -27,7 +27,7 @@ The base frequency, gain rule, window, addressing and coefficient grouping follo
 
 ## Playback
 
-The script-free render pass freezes SVG time and seeks ten microseconds past frame index divided by fps, so a change timed to a frame shows on that frame. The audio track starts at zero. A partial final frame rounds up to a full frame. Captions use timed opacity switches and an SRT with millisecond boundaries. A caption attached to a speech or file cue starts where that cue becomes audible and ends 0.25 seconds after the cue falls silent. The optional script embedded in the final SVG synchronizes SMIL time to the browser audio clock after a gesture. It runs only in a viewer that permits SVG scripting. Use the MP4 for social platforms and restrictive viewers.
+The script-free render pass freezes SVG time and seeks to frame index divided by fps and never before it, so a change timed to a frame shows on that frame. The audio track starts at zero. A partial final frame rounds up to a full frame. Captions use timed opacity switches and an SRT with millisecond boundaries. A caption attached to a speech or file cue starts where that cue becomes audible and ends 0.25 seconds after the cue falls silent. The optional script embedded in the final SVG synchronizes SMIL time to the browser audio clock after a gesture. It runs only in a viewer that permits SVG scripting. Use the MP4 for social platforms and restrictive viewers.
 
 ## Trust model
 
