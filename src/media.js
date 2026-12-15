@@ -45,15 +45,14 @@ export function voices() {
     ),
   ];
 }
-function source(cue, dir, i) {
+function source(cue, dir, i, installed) {
   if (cue.type === 'tone' || cue.type === 'noise') return signal(cue);
   let input;
   if (cue.type === 'speech') {
     if (process.platform !== 'darwin')
       throw Error('Built-in speech needs macOS. Use type file with a recording on this system.');
-    const installed = voices();
-    const matches = installed.filter((v) => v.startsWith(cue.voice + ' ('));
-    const voice = installed.includes(cue.voice) ? cue.voice : matches.length === 1 ? matches[0] : null;
+    const matches = installed().filter((v) => v.startsWith(cue.voice + ' ('));
+    const voice = installed().includes(cue.voice) ? cue.voice : matches.length === 1 ? matches[0] : null;
     if (!voice)
       throw Error('Voice not installed or ambiguous. Check the voices command or use a file cue.');
     if (/\[\[|\]\]/.test(cue.text)) throw Error('Use plain speech without voice control commands.');
@@ -97,9 +96,11 @@ function source(cue, dir, i) {
 }
 // Decode every cue at the master rate. Preview and export both run this; only export mixes.
 export function sources(scene, dir) {
-  let samples = 0;
+  let samples = 0,
+    list;
+  const installed = () => (list ??= voices());
   return scene.audio.map((cue, i) => {
-    const data = source(cue, dir, i);
+    const data = source(cue, dir, i, installed);
     if ((samples += data.length) > MASTER_RATE * 360)
       throw Error('More than 360 seconds of overlapping audio.');
     const end = Math.round(cue.at * MASTER_RATE) + data.length;
