@@ -32,9 +32,10 @@ function player(duration) {
         bins: f.getAttribute('bins'),
       })),
     }));
-    const samples = +audio.getAttribute('samples');
+    const samples = +audio.getAttribute('samples'),
+      profile = audio.getAttribute('profile');
     buffer = ctx.createBuffer(1, samples, 16000);
-    buffer.copyToChannel(decode({ samples, groups, bands }, basis()), 0);
+    buffer.copyToChannel(decode({ samples, profile, groups, bands }, basis()), 0);
   }
   function time() {
     return ctx ? ctx.currentTime : performance.now() / 1000;
@@ -127,7 +128,9 @@ function metadata(track) {
     return '<vr:group gainDb="' + g.gainDb + '">\n' + rows.join('\n') + '\n</vr:group>';
   });
   return (
-    '<metadata><vr:audio xmlns:vr="urn:code-av:v1" sampleRate="16000" hop="512" profile="q9" samples="' +
+    '<metadata><vr:audio xmlns:vr="urn:code-av:v1" sampleRate="16000" hop="512" profile="' +
+    track.profile +
+    '" samples="' +
     track.samples +
     '">\n' +
     bands.concat(groups).join('\n') +

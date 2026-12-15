@@ -1,6 +1,9 @@
-// Independent implementation of the MDCT basis and q9 profile, Qwen-SVG §3.3.
+// Independent implementation of the MDCT basis and its profiles, Qwen-SVG §3.3.
 // Shared pure functions are also embedded in the standalone SVG player.
 export const RATE = 16000;
+export const MASTER_RATE = 48000;
+// A profile name is q followed by its level count.
+export const PROFILES = { q9: 9, q31: 31 };
 const N = 512;
 
 export function basis() {
@@ -19,7 +22,9 @@ export function basis() {
 }
 
 let cache;
-export function encode(pcm) {
+export function encode(pcm, profile) {
+  const levels = PROFILES[profile];
+  if (!levels) throw Error('Unknown audio profile ' + profile);
   const table = (cache ??= basis());
   const groups = [];
   // Our bin edges and noise seed are local choices. The report specifies eleven envelopes.
@@ -49,7 +54,8 @@ export function encode(pcm) {
     const residual = new Float64Array(bands.length),
       counts = new Uint16Array(bands.length);
     for (let k = 0; k < N; k++) {
-      const q = Math.sign(coeff[k]) * Math.min(9, Math.round(9 * Math.sqrt(Math.abs(coeff[k]) * scale)));
+      const q =
+        Math.sign(coeff[k]) * Math.min(levels, Math.round(levels * Math.sqrt(Math.abs(coeff[k]) * scale)));
       if (!q) {
         while (k >= bands[band].end) band++;
         residual[band] += coeff[k] ** 2;
@@ -78,12 +84,18 @@ export function encode(pcm) {
       bins: runs.map(({ k, q }) => k + ':' + q.join(',')).join(' '),
     });
   }
-  return { samples: pcm.length, groups, bands: bands.filter((b) => b.knots.some((k) => k[1] > -120)) };
+  return {
+    samples: pcm.length,
+    profile,
+    groups,
+    bands: bands.filter((b) => b.knots.some((k) => k[1] > -120)),
+  };
 }
 
 export function decode(track, table) {
   const out = new Float32Array(track.samples),
-    n = 512;
+    n = 512,
+    levels = +track.profile.slice(1);
   let seed = 931551;
   const weights = new Float64Array(n);
   const bands = (track.bands || []).map((b) => ({ ...b, cursor: 0 }));
@@ -99,7 +111,7 @@ export function decode(track, table) {
         const [start, values] = run.split(':');
         let k = Number(start);
         for (const q of values.split(',').map(Number)) {
-          weights[k++] = Math.sign(q) * gain * (q / 9) ** 2;
+          weights[k++] = Math.sign(q) * gain * (q / levels) ** 2;
         }
       }
       for (const band of bands) {
@@ -131,37 +143,62 @@ export function decode(track, table) {
 }
 
 export function signal(cue) {
-  const pcm = new Float32Array(Math.round(cue.duration * RATE));
+  const pcm = new Float32Array(Math.round(cue.duration * MASTER_RATE));
+  // smooth is a one-pole coefficient defined at 16 kHz. Keep its cutoff and its level below 8 kHz.
+  const smooth = cue.smooth ** (16000 / MASTER_RATE),
+    level = Math.sqrt(MASTER_RATE / 16000);
   let phase = 0,
     y = 0,
     seed = 1253451;
   for (let i = 0; i < pcm.length; i++) {
-    const t = i / RATE,
+    const t = i / MASTER_RATE,
       f = i / pcm.length;
     const env = Math.min(1, t / cue.attack, (cue.duration - t) / cue.release);
     if (cue.type === 'noise') {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      y = y * cue.smooth + (1 - cue.smooth) * (seed / 2147483648 - 1);
+      y = y * smooth + (1 - smooth) * level * (seed / 2147483648 - 1);
       pcm[i] = y * env;
     } else {
       const hz = cue.hz * ((cue.toHz ?? cue.hz) / cue.hz) ** f;
-      phase += (2 * Math.PI * hz) / RATE;
+      phase += (2 * Math.PI * hz) / MASTER_RATE;
       pcm[i] = Math.sin(phase) * env;
     }
   }
   return pcm;
 }
 
-export function mix(duration, tracks) {
-  const pcm = new Float32Array(Math.round(duration * RATE));
+// Low-pass at 7650 Hz with a Blackman-windowed sinc: flat to the 7400 Hz tone limit, 75 dB down from 8 kHz.
+const H = 192,
+  fc = 7650 / MASTER_RATE;
+const taps = Float64Array.from({ length: 2 * H + 1 }, (_, r) => {
+  const i = r - H;
+  const sinc = i ? Math.sin(2 * Math.PI * fc * i) / (Math.PI * i) : 2 * fc;
+  return sinc * (0.42 + 0.5 * Math.cos((Math.PI * i) / H) + 0.08 * Math.cos((2 * Math.PI * i) / H));
+});
+const tapSum = taps.reduce((a, b) => a + b);
+
+export function downsample(pcm) {
+  const step = MASTER_RATE / RATE,
+    out = new Float32Array(Math.ceil(pcm.length / step));
+  for (let j = 0; j < out.length; j++) {
+    const c = j * step;
+    let sum = 0;
+    for (let i = Math.max(-H, -c); i <= H && c + i < pcm.length; i++) sum += taps[i + H] * pcm[c + i];
+    out[j] = sum / tapSum;
+  }
+  return out;
+}
+
+export function mix(duration, tracks, profile) {
+  const pcm = new Float32Array(Math.round(duration * MASTER_RATE));
   for (const { cue, data } of tracks) {
-    const off = Math.round(cue.at * RATE);
+    const off = Math.round(cue.at * MASTER_RATE);
     if (off + data.length > pcm.length + 1)
       throw Error(
         'Audio at ' +
           cue.at +
           's ends at ' +
-          ((off + data.length) / RATE).toFixed(3) +
+          ((off + data.length) / MASTER_RATE).toFixed(3) +
           's. Increase duration or shorten the cue.',
       );
     for (let i = 0; i < data.length && off + i < pcm.length; i++) pcm[off + i] += cue.volume * data[i];
@@ -173,11 +210,10 @@ export function mix(duration, tracks) {
   }
   if (peak < 1e-6) throw Error('Empty or silent audio. Check the selected voice, gain and source.');
   if (peak > 0.87) for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.87 / peak;
-  const track = encode(pcm);
-  return { track, wave: decode(track, cache) };
+  return { master: pcm, track: encode(downsample(pcm), profile) };
 }
 
-export function wav(samples) {
+export function wav(samples, rate) {
   const buf = Buffer.alloc(44 + 2 * samples.length);
   buf.write('RIFF');
   buf.writeUInt32LE(buf.length - 8, 4);
@@ -185,8 +221,8 @@ export function wav(samples) {
   buf.writeUInt32LE(16, 16);
   buf.writeUInt16LE(1, 20);
   buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(RATE, 24);
-  buf.writeUInt32LE(RATE * 2, 28);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
   buf.writeUInt16LE(2, 32);
   buf.writeUInt16LE(16, 34);
   buf.write('data', 36);

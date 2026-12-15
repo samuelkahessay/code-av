@@ -19,6 +19,7 @@ const schema = z.strictObject({
   duration: span.optional(),
   fps: z.number().int().min(1).max(60).default(30),
   background: hex.optional(),
+  audioProfile: z.enum(['q9', 'q31']).default('q31'),
   captions: z
     .array(
       z.strictObject({

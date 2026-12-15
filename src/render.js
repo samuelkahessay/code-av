@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { parseScene, subtitles } from './scene.js';
 import { ffmpeg, paths, setup, score } from './media.js';
 import { makeSvg } from './document.js';
-import { wav } from './audio.js';
+import { wav, MASTER_RATE } from './audio.js';
 
 export async function browser() {
   const args = { headless: true, chromiumSandbox: true, timeout: 15000 };
@@ -322,7 +322,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       svg: join(dir, 'scene.svg'),
       png: join(dir, 'frame.png'),
     };
-    const { track, wave } = mode === 'export' ? score(scene, tmp) : {};
+    const { master, track } = mode === 'export' ? score(scene, tmp) : {};
     engine = await browser();
     const { page, sizes, errors } = await canvas(engine, makeSvg(parsed, null, false), art.w, art.h);
     if (sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
@@ -350,9 +350,9 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       files.srt = join(dir, 'captions.srt');
       writeFileSync(files.srt, subtitles(scene.captions));
     }
-    if (wave) {
+    if (master) {
       files.wav = join(dir, 'sound.wav');
-      writeFileSync(files.wav, wav(wave));
+      writeFileSync(files.wav, wav(master, MASTER_RATE));
     }
     if (mode === 'export' && scene.duration) {
       files.mp4 = join(dir, 'movie.mp4');

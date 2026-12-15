@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { mix, signal, RATE } from './audio.js';
+import { mix, signal, MASTER_RATE } from './audio.js';
 
 const defaultHome = join(homedir(), 'Movies', 'CodeAV');
 const oldHome = join(homedir(), 'Movies', 'VectorReel');
@@ -85,7 +85,7 @@ function source(cue, dir, i) {
       '-ac',
       '1',
       '-ar',
-      String(RATE),
+      String(MASTER_RATE),
       '-f',
       'f32le',
       'pipe:1',
@@ -100,9 +100,9 @@ export function score(scene, dir) {
   let samples = 0;
   const tracks = scene.audio.map((cue, i) => {
     const data = source(cue, dir, i);
-    if ((samples += data.length) > RATE * 360)
+    if ((samples += data.length) > MASTER_RATE * 360)
       throw Error('More than 360 seconds of overlapping audio.');
     return { cue, data };
   });
-  return mix(scene.duration, tracks);
+  return mix(scene.duration, tracks, scene.audioProfile);
 }
