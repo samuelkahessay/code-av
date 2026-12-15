@@ -173,3 +173,41 @@ test('a hold is cut at the exact boundary, even when a measured time was rounded
   const both = cut(4, [{ start: next, end: 2, text: 'Later' }], [{ cue: 0, start: 0.35, end: 0.97 }]);
   assert.equal(both[0].end, next);
 });
+test('a cue caption and an authored caption that meet within a millisecond do not overlap', () => {
+  const meet = (captions, spoken) =>
+    resolveCaptions(
+      parseScene(
+        JSON.stringify({
+          svg: '<svg viewBox="0 0 320 180"/>',
+          duration: 4,
+          captions,
+          audio: [{ type: 'file', file: 'take.wav', caption: { text: 'Take' } }],
+        }),
+      ).scene,
+      spoken,
+    );
+  const cut = 28 / 24;
+  const after = meet([{ start: cut, end: 2, text: 'Next' }], [{ cue: 0, start: 0, end: 1.167 }]);
+  assert.deepEqual([after[0].end, after[1].start], [cut, cut]);
+  const edge = 29 / 24;
+  const before = meet([{ start: 0.5, end: edge, text: 'Before' }], [{ cue: 0, start: 1.208, end: 2 }]);
+  assert.deepEqual([before[0].end, before[1].start], [edge, edge]);
+  assert.throws(() => meet([{ start: cut, end: 2, text: 'Next' }], [{ cue: 0, start: 0, end: 1.169 }]), /overlap/);
+});
+test('only the next caption shows on the frame where two captions meet', async () => {
+  const cut = 28 / 24;
+  const handoff = JSON.stringify({
+    duration: 2,
+    fps: 24,
+    background: '#23395a',
+    svg: '<svg viewBox="0 0 320 180"/>',
+    captions: [
+      { start: 0.35, end: cut, text: 'Good morning.' },
+      { start: cut, end: 1.9, text: 'Next' },
+    ],
+  });
+  const at = async (time) => readFileSync((await render(handoff, { mode: 'preview', time })).files.png);
+  const [early, meeting, late] = [await at(cut - 0.01), await at(cut), await at(cut + 0.01)];
+  assert.ok(meeting.equals(late), 'the meeting frame shows only the next caption');
+  assert.ok(!meeting.equals(early));
+});

@@ -293,7 +293,8 @@ function checkCaptionOrder(captions, duration) {
   });
 }
 
-const HOLD_SECONDS = 0.25;
+const HOLD_SECONDS = 0.25,
+  SNAP_SECONDS = 0.001;
 export function resolveCaptions(scene, spoken) {
   const all = [...scene.captions];
   for (const { cue, start, end } of spoken) {
@@ -301,6 +302,13 @@ export function resolveCaptions(scene, spoken) {
     if (caption) all.push({ ...caption, start, end, text: caption.text ?? text, cue });
   }
   all.sort((a, b) => a.start - b.start);
+  // Measured times are rounded to the millisecond, so a cue that meets an authored caption can miss by less.
+  all.forEach((c, i) => {
+    const next = all[i + 1];
+    if (!next || c.end <= next.start || c.end - next.start >= SNAP_SECONDS) return;
+    if (c.cue != null) c.end = next.start;
+    else if (next.cue != null) next.start = c.end;
+  });
   all.forEach((c, i) => {
     if (c.cue == null) return;
     const hold = Math.min(c.end + HOLD_SECONDS, scene.duration, all[i + 1]?.start ?? Infinity);

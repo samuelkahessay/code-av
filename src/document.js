@@ -162,8 +162,8 @@ function caption(c, w, h) {
     '<g opacity="0" text-anchor="middle" font-family="Avenir Next,Segoe UI,Arial,sans-serif">' +
     '<set attributeName="opacity" to="1" begin="' +
     c.start +
-    's" dur="' +
-    (c.end - c.start).toFixed(5) +
+    's" end="' +
+    c.end +
     's"/>' +
     '<rect x="' +
     w * 0.05 +
