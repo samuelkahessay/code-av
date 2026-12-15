@@ -227,3 +227,16 @@ test('only the next caption shows on the frame where two captions meet', async (
   assert.ok(meeting.equals(late), 'the meeting frame shows only the next caption');
   assert.ok(!meeting.equals(early));
 });
+test('a caption that starts on a frame time shows on that frame, in preview and movie', async () => {
+  const source = scene({ fps: 30, duration: 1, audio: [], captions: [{ start: 0.7, end: 0.9, text: 'Now' }] });
+  const preview = await render(source, { mode: 'preview', time: 0.7 });
+  assert.ok(boxPixel(preview.files.png) < 200, 'preview');
+  const exported = await render(source);
+  const frames = execFileSync('ffmpeg', [
+    ...['-v', 'error', '-i', exported.files.mp4, '-vf', 'select=between(n\\,20\\,21)', '-fps_mode', 'passthrough'],
+    ...['-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
+  ]);
+  const at = (152 * 320 + 22) * 3,
+    size = 320 * 180 * 3;
+  assert.ok(frames[at] > 200 && frames[size + at] < 80, 'movie: ' + frames[at] + ' ' + frames[size + at]);
+});
