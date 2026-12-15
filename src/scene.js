@@ -66,7 +66,9 @@ const tags = new Set(
   (
     'svg title desc defs g path rect circle ellipse line polyline polygon text textPath tspan use symbol ' +
     'radialGradient linearGradient stop clipPath mask pattern marker filter feGaussianBlur feOffset feMerge feMergeNode ' +
-    'feDropShadow feColorMatrix feFlood feBlend feComposite animate animateTransform animateMotion mpath set'
+    'feDropShadow feColorMatrix feFlood feBlend feComposite feTurbulence feDisplacementMap feDiffuseLighting feSpecularLighting ' +
+    'feDistantLight fePointLight feSpotLight feMorphology feComponentTransfer feFuncR feFuncG feFuncB feFuncA feTile ' +
+    'animate animateTransform animateMotion mpath set'
   ).split(' '),
 );
 const attrs = new Set(
@@ -78,6 +80,9 @@ const attrs = new Set(
     'offset stop-color stop-opacity gradientUnits gradientTransform spreadMethod fx fy fr clip-path clip-rule clipPathUnits ' +
     'patternUnits patternContentUnits patternTransform mask maskUnits maskContentUnits mask-type filter filterUnits primitiveUnits ' +
     'stdDeviation in in2 result mode flood-color flood-opacity operator k1 k2 k3 k4 color-interpolation-filters ' +
+    'baseFrequency numOctaves seed stitchTiles scale xChannelSelector yChannelSelector surfaceScale diffuseConstant ' +
+    'specularConstant specularExponent lighting-color azimuth elevation pointsAtX pointsAtY pointsAtZ limitingConeAngle ' +
+    'radius tableValues slope intercept amplitude exponent ' +
     'href pathLength startOffset marker-start marker-mid marker-end markerWidth markerHeight orient refX refY markerUnits ' +
     'attributeName type values from to by begin dur end repeatCount repeatDur calcMode keyTimes keyPoints keySplines rotate accumulate additive restart'
   ).split(' '),
@@ -85,7 +90,8 @@ const attrs = new Set(
 const animatable = new Set(
   (
     'x y x1 x2 y1 y2 dx dy cx cy r rx ry d points width height viewBox fill fill-opacity stroke stroke-width stroke-opacity ' +
-    'stroke-dasharray stroke-dashoffset opacity color display visibility transform font-size letter-spacing offset stop-color stop-opacity fx fy fr stdDeviation'
+    'stroke-dasharray stroke-dashoffset opacity color display visibility transform font-size letter-spacing offset stop-color stop-opacity fx fy fr stdDeviation ' +
+    'baseFrequency seed scale azimuth elevation z surfaceScale'
   ).split(' '),
 );
 export const esc = (s) =>
@@ -177,6 +183,7 @@ function artwork(source) {
         if (!/^-?(?:\d+\.?\d*|\.\d+)(ms|s)?$/.test(v))
           throw Error('Use numeric begin/end in seconds or milliseconds.');
       }
+      if (key === 'numOctaves' && !/^[1-6]$/.test(v)) throw Error('numOctaves must be an integer from 1 to 6.');
       if (key === 'dur' && (!/^(?:\d+\.?\d*|\.\d+)(ms|s)?$/.test(v) || parseFloat(v) <= 0))
         throw Error('dur must be a positive time.');
       if (/url\s*\(/i.test(v)) {

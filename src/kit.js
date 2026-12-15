@@ -1,0 +1,311 @@
+// Helpers for scene generator scripts that run with node outside the renderer.
+// Every function returns a string or a plain object. Only save() writes.
+import { writeFileSync } from 'node:fs';
+import { esc, parseScene } from './scene.js';
+
+export { esc };
+
+export function rng(seed) {
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+}
+
+export const many = (count, fn) => Array.from({ length: count }, (_, i) => fn(i)).join('');
+
+const fmt = (v) =>
+  Array.isArray(v)
+    ? v.map(fmt).join(' ')
+    : typeof v === 'number'
+      ? String(Math.round(v * 1000) / 1000)
+      : String(v);
+
+// Children are markup from el(). Pass text content through esc().
+export function el(tag, attrs = {}, ...children) {
+  const head = Object.entries(attrs)
+    .filter(([, v]) => v != null && v !== false)
+    .map(([k, v]) => ' ' + k + '="' + esc(fmt(v)) + '"')
+    .join('');
+  const body = children
+    .flat(Infinity)
+    .filter((c) => c != null && c !== false)
+    .join('');
+  return '<' + tag + head + (body ? '>' + body + '</' + tag + '>' : '/>');
+}
+
+const curves = {
+  linear: null,
+  in: ['.42 0 1 1'],
+  out: ['0 0 .58 1'],
+  inOut: ['.42 0 .58 1'],
+  // Chromium rejects control points outside 0..1, so overshoot adds a keyframe past each target.
+  overshoot: ['.2 .6 .4 1', '.45 0 .55 1'],
+};
+const PAST = 0.12;
+
+// Timing for a number of steps, or for explicit keyTimes in 0..1.
+export function ease(name, segments = 1) {
+  if (!Object.hasOwn(curves, name)) throw Error('Unknown ease ' + name + '. Use ' + Object.keys(curves).join(', '));
+  const curve = curves[name];
+  let times =
+    typeof segments === 'number' ? Array.from({ length: segments + 1 }, (_, i) => i / segments) : segments;
+  if (name === 'overshoot')
+    times = times.flatMap((t, i) => (i ? [times[i - 1] + (t - times[i - 1]) * 0.7, t] : [t]));
+  return {
+    calcMode: curve ? 'spline' : 'linear',
+    keyTimes: times.map(fmt).join(';'),
+    keySplines:
+      curve &&
+      times
+        .slice(1)
+        .map((_, i) => curve[i % curve.length])
+        .join(';'),
+  };
+}
+
+function past(from, to) {
+  const a = fmt(from)
+      .split(/[\s,]+/)
+      .map(Number),
+    b = fmt(to)
+      .split(/[\s,]+/)
+      .map(Number);
+  if (a.length !== b.length || [...a, ...b].some(Number.isNaN))
+    throw Error('overshoot needs numeric values of equal length, got ' + fmt(from) + ' and ' + fmt(to));
+  return b.map((v, i) => v + (v - a[i]) * PAST);
+}
+
+function timing(values, dur, { begin, repeat = 'indefinite', ease: name, keyTimes }) {
+  let list = Array.isArray(values) ? values : String(values).split(';');
+  const curve = name || keyTimes ? ease(name ?? 'linear', keyTimes ?? list.length - 1) : {};
+  if (name === 'overshoot') list = list.flatMap((v, i) => (i ? [past(list[i - 1], v), v] : [v]));
+  return {
+    values: list.map(fmt).join(';'),
+    dur: fmt(dur) + 's',
+    begin: begin == null ? null : fmt(begin) + 's',
+    ...curve,
+    ...(repeat === 'freeze' ? { fill: 'freeze' } : { repeatCount: repeat }),
+  };
+}
+
+// values is an array (items may be [x, y] pairs) or a ';' list. repeat is 'indefinite', 'freeze' or a count.
+export const animate = (attr, values, dur, opts = {}) =>
+  el('animate', { attributeName: attr, ...timing(values, dur, opts) });
+
+export const move = (type, values, dur, opts = {}) =>
+  el('animateTransform', {
+    attributeName: 'transform',
+    type,
+    ...timing(values, dur, opts),
+    additive: opts.additive && 'sum',
+  });
+
+// stops are [offset, color, opacity?]. Linear gradients run top to bottom unless attrs say otherwise.
+export function gradient(id, stops, { radial, ...attrs } = {}) {
+  return el(
+    radial ? 'radialGradient' : 'linearGradient',
+    { id, ...(radial ? {} : { x2: 0, y2: 1 }), ...attrs },
+    stops.map(([offset, color, opacity]) =>
+      el('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }),
+    ),
+  );
+}
+
+const box = { x: 0, y: 0, width: 1, height: 1, 'color-interpolation-filters': 'sRGB' };
+const noise = (frequency, octaves, seed, extra = {}, ...children) =>
+  el(
+    'feTurbulence',
+    { type: 'fractalNoise', baseFrequency: frequency, numOctaves: octaves, seed, ...extra },
+    ...children,
+  );
+
+// Each look returns a <filter>. Apply it with filter="url(#id)".
+export const looks = {
+  // Film grain blended in soft light. amount 0 is invisible, 1 is heavy.
+  grain(id, { amount = 0.5, frequency = 0.8, seed = 2 } = {}) {
+    const c = amount / 3,
+      row = [c, c, c, 0, 0.5 - amount / 2];
+    return el(
+      'filter',
+      { id, ...box },
+      noise(frequency, 2, seed),
+      el('feColorMatrix', {
+        type: 'matrix',
+        values: [...row, ...row, ...row, 0, 0, 0, 0, 1],
+        result: 'grain',
+      }),
+      el('feBlend', { in: 'grain', in2: 'SourceGraphic', mode: 'soft-light' }),
+      el('feComposite', { in2: 'SourceGraphic', operator: 'in' }),
+    );
+  },
+  // Soft noise in one colour, masked by the shape's alpha. Raise cover for fewer, thinner clouds.
+  clouds(
+    id,
+    { color = '#ffffff', frequency = [0.003, 0.012], octaves = 5, seed = 7, density = 3, cover = 0.48 } = {},
+  ) {
+    if (!/^#[\da-f]{6}$/i.test(color)) throw Error('clouds color must be #rrggbb, got ' + color);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+    return el(
+      'filter',
+      { id, ...box },
+      noise(frequency, octaves, seed),
+      el('feColorMatrix', {
+        type: 'matrix',
+        values: [0, 0, 0, 0, r, 0, 0, 0, 0, g, 0, 0, 0, 0, b, density, 0, 0, 0, -density * cover],
+      }),
+      el('feComposite', { in2: 'SourceGraphic', operator: 'in' }),
+    );
+  },
+  // Lit, rocky surface multiplied over the shape.
+  relief(
+    id,
+    {
+      light = '#ffc9a0',
+      azimuth = 335,
+      elevation = 27,
+      depth = 10,
+      strength = 1.9,
+      frequency = [0.011, 0.028],
+      octaves = 4,
+      seed = 11,
+    } = {},
+  ) {
+    return el(
+      'filter',
+      { id, 'color-interpolation-filters': 'sRGB' },
+      noise(frequency, octaves, seed, { result: 'bump' }),
+      el(
+        'feDiffuseLighting',
+        {
+          in: 'bump',
+          surfaceScale: depth,
+          diffuseConstant: strength,
+          'lighting-color': light,
+          result: 'lit',
+        },
+        el('feDistantLight', { azimuth, elevation }),
+      ),
+      el('feComposite', { in: 'lit', in2: 'SourceAlpha', operator: 'in', result: 'shade' }),
+      el('feBlend', { in: 'SourceGraphic', in2: 'shade', mode: 'multiply' }),
+    );
+  },
+  // Water distortion. drift is a loop length in seconds that makes the surface move.
+  ripple(id, { frequency = [0.005, 0.1], octaves = 2, seed = 4, scale = 30, drift } = {}) {
+    const [fx, fy = fx] = [frequency].flat();
+    return el(
+      'filter',
+      { id, x: '-5%', y: '-5%', width: '110%', height: '110%' },
+      noise(
+        [fx, fy],
+        octaves,
+        seed,
+        { result: 'waves' },
+        drift &&
+          animate(
+            'baseFrequency',
+            [
+              [fx, fy],
+              [fx * 1.04, fy * 1.08],
+              [fx, fy],
+            ],
+            drift,
+            { ease: 'inOut' },
+          ),
+      ),
+      el('feDisplacementMap', {
+        in: 'SourceGraphic',
+        in2: 'waves',
+        scale,
+        xChannelSelector: 'R',
+        yChannelSelector: 'G',
+      }),
+    );
+  },
+  // Bloom around bright shapes.
+  glow(id, { blur = 10, strength = 1.5 } = {}) {
+    return el(
+      'filter',
+      { id, x: '-50%', y: '-50%', width: '200%', height: '200%' },
+      el('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: blur }),
+      el('feComponentTransfer', { result: 'bloom' }, el('feFuncA', { type: 'linear', slope: strength })),
+      el('feMerge', {}, el('feMergeNode', { in: 'bloom' }), el('feMergeNode', { in: 'SourceGraphic' })),
+    );
+  },
+};
+
+// Pans and zooms about the artboard centre. keyframes are [{ t, x, y, zoom }] from t 0, x and y the point in view.
+export function camera(
+  body,
+  keyframes,
+  { size: [w, h], ease: name = 'inOut', repeat = 'freeze', begin } = {},
+) {
+  const frames = keyframes.map(({ t, x = w / 2, y = h / 2, zoom = 1 }) => ({ t, x, y, zoom }));
+  const dur = frames.at(-1).t;
+  if (frames.length < 2 || frames[0].t !== 0 || !(dur > 0))
+    throw Error('camera needs two or more keyframes from t 0.');
+  const opts = { ease: name, keyTimes: frames.map((f) => f.t / dur), repeat, begin };
+  const [first] = frames;
+  return el(
+    'g',
+    { transform: 'translate(' + fmt([w / 2, h / 2]) + ')' },
+    el(
+      'g',
+      { transform: 'scale(' + fmt(first.zoom) + ')' },
+      move(
+        'scale',
+        frames.map((f) => f.zoom),
+        dur,
+        opts,
+      ),
+      el(
+        'g',
+        { transform: 'translate(' + fmt([-first.x, -first.y]) + ')' },
+        move(
+          'translate',
+          frames.map((f) => [-f.x, -f.y]),
+          dur,
+          opts,
+        ),
+        body,
+      ),
+    ),
+  );
+}
+
+// Moves each layer by shift × depth over dur seconds. Depth 0 stays still.
+export function parallax(layers, { shift: [dx, dy = 0], dur, ...opts }) {
+  return el(
+    'g',
+    {},
+    layers.map(({ depth, body }) =>
+      el(
+        'g',
+        {},
+        move(
+          'translate',
+          [
+            [0, 0],
+            [dx * depth, dy * depth],
+          ],
+          dur,
+          { repeat: 'freeze', ...opts },
+        ),
+        body,
+      ),
+    ),
+  );
+}
+
+export function scene({ title, duration, fps, size: [w, h], background, defs, body, captions, audio }) {
+  const svg = el(
+    'svg',
+    { xmlns: 'http://www.w3.org/2000/svg', viewBox: fmt([0, 0, w, h]) },
+    defs && el('defs', {}, defs),
+    body,
+  );
+  return { title, duration, fps, background, svg, captions, audio };
+}
+
+// Validates like the renderer, then writes pretty JSON.
+export function save(url, data) {
+  parseScene(JSON.stringify(data));
+  writeFileSync(url, JSON.stringify(data, null, 2) + '\n');
+}
