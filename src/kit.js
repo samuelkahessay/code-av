@@ -43,8 +43,8 @@ const PAST = 0.12;
 
 // Timing for a number of steps, or for explicit keyTimes in 0..1.
 export function ease(name, segments = 1) {
+  if (!Object.hasOwn(curves, name)) throw Error('Unknown ease ' + name + '. Use ' + Object.keys(curves).join(', '));
   const curve = curves[name];
-  if (curve === undefined) throw Error('Unknown ease ' + name + '. Use ' + Object.keys(curves).join(', '));
   let times =
     typeof segments === 'number' ? Array.from({ length: segments + 1 }, (_, i) => i / segments) : segments;
   if (name === 'overshoot')
