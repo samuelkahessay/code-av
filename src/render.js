@@ -173,6 +173,7 @@ async function sheet(page, art, times) {
           fill: '#f4f4f6',
         });
       label.textContent = text;
+      g.style.cssText = 'all:initial;direction:ltr;unicode-bidi:normal';
       g.append(box, label);
       root.append(g);
       box.setAttribute('width', label.getComputedTextLength() + size);
@@ -183,11 +184,12 @@ async function sheet(page, art, times) {
   }
   const { cols, rows } = grid(times.length, art.w, art.h);
   let w = Math.min(art.w, Math.floor((1920 - gap * (cols + 1)) / cols));
-  for (; w >= 32; w = Math.floor(w * 0.8)) {
+  for (;;) {
     const png = tile(pngs, cols, rows, w, Math.round((w * art.h) / art.w));
     if (png.length < inlineBytes) return png;
+    w = Math.floor(w * 0.8);
+    if (w < 32) throw Error('Contact sheet too detailed to inline. Use fewer frames.');
   }
-  throw Error('Contact sheet too detailed to inline. Use fewer frames.');
 }
 
 async function movie(page, scene, files, progress) {

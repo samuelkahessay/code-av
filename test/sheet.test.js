@@ -57,6 +57,22 @@ test('preview contact sheet tiles evenly spaced, labeled frames in reading order
   assert.equal(size(result.files.png), '320,180');
   assert.equal(rgb(result.files.png, 'rgba')[(12 * 320 + 12) * 4 + 3], 0);
   assert.doesNotMatch(readFileSync(result.files.svg, 'utf8'), /0\.083|<rect/);
+  const styled = moving.replace(
+    '<svg ',
+    '<svg text-anchor=\\"end\\" direction=\\"rtl\\" letter-spacing=\\"9\\" font-style=\\"italic\\" ',
+  );
+  assert.notEqual(styled, moving);
+  const inherited = await render(styled, { mode: 'preview', frames: 6 });
+  assert.ok(bytes.equals(rgb(inherited.files.sheet)), 'label ignores text attributes on the root');
+});
+test('a scene narrower than the smallest shrunk tile still gets a sheet', async () => {
+  const small = JSON.stringify({
+    duration: 4,
+    fps: 6,
+    svg: '<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="orange"/></svg>',
+  });
+  const result = await render(small, { mode: 'preview', frames: 2 });
+  assert.equal(size(result.files.sheet), 2 * 24 + 3 * 6 + ',' + (24 + 2 * 6));
 });
 
 test('contact sheets need a timed scene in preview mode', async () => {

@@ -294,14 +294,14 @@ export function parallax(layers, { shift: [dx, dy = 0], dur, ...opts }) {
   );
 }
 
-export function scene({ title, duration, fps, size: [w, h], background, defs, body, captions, audio }) {
+export function scene({ size: [w, h], defs, body, ...rest }) {
   const svg = el(
     'svg',
     { xmlns: 'http://www.w3.org/2000/svg', viewBox: fmt([0, 0, w, h]) },
     defs && el('defs', {}, defs),
     body,
   );
-  return { title, duration, fps, background, svg, captions, audio };
+  return { ...rest, svg };
 }
 
 // The voiced span of each speech and file cue, as a render reports it, to time animation to the voice.

@@ -170,6 +170,11 @@ test('Chromium accepts kit timing and the camera centres its target', async () =
   }
 });
 
+test('scene passes every scene field through', () => {
+  const made = scene({ size: [480, 270], duration: 2, audioProfile: 'q9', body: '' });
+  assert.equal(made.audioProfile, 'q9');
+  assert.equal(parseScene(JSON.stringify(made)).scene.audioProfile, 'q9');
+});
 test('examples/dusk-harbor.json is what its generator writes', () => {
   const out = join(dir, 'dusk-harbor.json');
   execFileSync(process.execPath, ['examples/dusk-harbor.js', out]);
