@@ -58,7 +58,17 @@ test('Chromium draws a turbulence fill', async () => {
       '<rect width="320" height="180" fill="#000" filter="url(#n)"/>',
   );
   const { files } = await render(svg, { mode: 'preview' });
-  const gray = execFileSync('ffmpeg', ['-v', 'error', '-i', files.png, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  const gray = execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-i',
+    files.png,
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'gray',
+    '-',
+  ]);
   assert.equal(gray.length, 320 * 180);
   assert.ok(new Set(gray).size > 40, 'expected a noisy fill');
 });
