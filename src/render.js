@@ -99,7 +99,6 @@ export async function frame(page, time) {
 export const inlineBytes = 3e6;
 const gap = 6;
 
-// Choose the full-row grid whose sheet aspect is closest to 4:3.
 function grid(n, w, h) {
   let best;
   for (let cols = 1; cols <= n; cols++) {
@@ -142,7 +141,6 @@ function tile(pngs, cols, rows, w, h) {
   return p.stdout;
 }
 
-// Label each capture with a renderer-owned overlay that never reaches the exported SVG.
 async function sheet(page, art, times) {
   const pngs = [];
   for (const t of times) {
@@ -184,7 +182,6 @@ async function sheet(page, art, times) {
     await page.evaluate(() => window.codeAvLabel.remove());
   }
   const { cols, rows } = grid(times.length, art.w, art.h);
-  // Shrink the tiles until the sheet fits 1920 px and the inline image limit.
   let w = Math.min(art.w, Math.floor((1920 - gap * (cols + 1)) / cols));
   for (; w >= 32; w = Math.floor(w * 0.8)) {
     const png = tile(pngs, cols, rows, w, Math.round((w * art.h) / art.w));

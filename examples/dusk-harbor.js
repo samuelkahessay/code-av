@@ -1,4 +1,3 @@
-// Original harbour at sunset built with src/kit.js. Run this file to regenerate the editable JSON.
 import { rng, many, el, animate, move, gradient, looks, camera, scene, save } from '../src/kit.js';
 
 const size = [1280, 720];

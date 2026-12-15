@@ -10,7 +10,6 @@ const line = z
   .max(180)
   .regex(/^[^\r\n]+$/);
 const cue = { at: sec.default(0), volume: z.number().positive().max(2).default(0.75) };
-// A speech cue's caption text defaults to what it says.
 const caption = (text) => z.strictObject({ text, translation: line.optional() }).optional();
 const env = { ...cue, duration: span, attack: span.default(0.025), release: span.default(0.16) };
 const frequency = z.number().min(25).max(7400);
@@ -264,7 +263,7 @@ export function parseScene(raw) {
   if (scene.duration && scene.duration * scene.fps * art.w * art.h > 6e9)
     throw Error('Reduce fps, duration or resolution to stay under 6 billion exported pixels.');
   if (scene.duration && scene.duration * scene.fps < 1) throw Error('Duration is shorter than a frame.');
-  sequence(scene.captions, scene.duration);
+  checkCaptionOrder(scene.captions, scene.duration);
   scene.audio.forEach((a, i) => {
     if (a.caption && !a.caption.text && !line.safeParse(a.text).success)
       throw Error(
@@ -282,8 +281,7 @@ export function parseScene(raw) {
 const describe = (c) =>
   (c.cue == null ? 'the caption' : 'the caption of audio cue ' + c.cue) + ' at ' + c.start + 's';
 
-// Captions must be ordered, non-overlapping and inside duration.
-function sequence(captions, duration) {
+function checkCaptionOrder(captions, duration) {
   captions.forEach((c, i) => {
     const prev = captions[i - 1];
     if (c.end <= c.start || c.end > duration)
@@ -295,8 +293,7 @@ function sequence(captions, duration) {
   });
 }
 
-// Authored captions plus one per captioned cue, shown from its voiced start until 0.25 s after its
-// voiced end. The hold stops at the duration and at the next caption. spoken comes from a render.
+const HOLD_SECONDS = 0.25;
 export function resolveCaptions(scene, spoken) {
   const all = [...scene.captions];
   for (const { cue, start, end } of spoken) {
@@ -306,10 +303,10 @@ export function resolveCaptions(scene, spoken) {
   all.sort((a, b) => a.start - b.start);
   all.forEach((c, i) => {
     if (c.cue == null) return;
-    const hold = Math.min(c.end + 0.25, scene.duration, all[i + 1]?.start ?? Infinity);
+    const hold = Math.min(c.end + HOLD_SECONDS, scene.duration, all[i + 1]?.start ?? Infinity);
     c.end = +Math.max(c.end, hold).toFixed(3);
   });
-  sequence(all, scene.duration);
+  checkCaptionOrder(all, scene.duration);
   return all.map(({ cue, ...c }) => c);
 }
 

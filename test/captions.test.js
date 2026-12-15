@@ -14,7 +14,6 @@ const { setup } = await import('../src/media.js');
 const kit = await import('../src/kit.js');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-// Silence, then a tone from `from` to `to` seconds, then silence, over a seeded noise floor.
 function take(length, from, to, floor = 0) {
   let seed = 7;
   return Float32Array.from({ length: Math.round(length * MASTER_RATE) }, (_, i) => {
@@ -44,7 +43,6 @@ const scene = (patch) =>
     audio: [{ type: 'file', file: 'take.wav', at: 0.3, caption: { text: 'Hello there' } }],
     ...patch,
   });
-// The take is voiced from 0.5 to 1.1 s, so at 0.3 s the scene hears it from 0.8 to 1.4 s.
 setup();
 writeFileSync(join(dir, 'audio', 'take.wav'), wav(take(1.5, 0.5, 1.1, 0.004), MASTER_RATE));
 
@@ -66,7 +64,6 @@ test('preview rejects a cue that runs past the duration', async () => {
   );
 });
 
-// The RGB sum of one point inside the caption box, away from its text. 765 is white.
 function boxPixel(png) {
   const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
   const at = (152 * 320 + 22) * 3;

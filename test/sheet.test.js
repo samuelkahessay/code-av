@@ -32,7 +32,6 @@ const size = (file) =>
 test('preview contact sheet tiles evenly spaced, labeled frames in reading order', async () => {
   const result = await render(moving, { mode: 'preview', frames: 6, time: 0.5 });
   assert.deepEqual(result.sheetTimes, [0.083, 0.25, 0.417, 0.583, 0.75, 0.917]);
-  // Two columns of 320 by 180 tiles in three rows, with a 6 px gap and margin.
   const gap = 6,
     width = 2 * 320 + 3 * gap;
   assert.equal(size(result.files.sheet), width + ',' + (3 * 180 + 4 * gap));
@@ -51,12 +50,10 @@ test('preview contact sheet tiles evenly spaced, labeled frames in reading order
     return center;
   });
   for (let i = 1; i < centers.length; i++) assert.ok(centers[i] > centers[i - 1]);
-  // Light label text sits in the top left corner of the first tile.
   let light = 0;
   for (let y = gap; y < gap + 24; y++)
     for (let x = gap; x < gap + 80; x++) if (bytes[(y * width + x) * 3 + 2] > 200) light++;
   assert.ok(light > 20, 'label drawn');
-  // The label belongs to the sheet only: the single frame and exported SVG stay clean.
   assert.equal(size(result.files.png), '320,180');
   assert.equal(rgb(result.files.png, 'rgba')[(12 * 320 + 12) * 4 + 3], 0);
   assert.doesNotMatch(readFileSync(result.files.svg, 'utf8'), /0\.083|<rect/);

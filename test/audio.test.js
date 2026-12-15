@@ -35,7 +35,6 @@ const scene = (patch) =>
   });
 
 test('q31 keeps a voiced signal at least 8 dB cleaner than q9', () => {
-  // Syllables of a 130 to 170 Hz glide with 40 harmonics falling as 1/h.
   const voice = Float32Array.from({ length: 32000 }, (_, i) => {
     const t = i / 16000,
       phase = 2 * Math.PI * (130 * t + 10 * t * t);
@@ -59,7 +58,6 @@ test('export writes the master mix as 48 kHz mono WAV and MP4 audio', async () =
   const pcm = Float64Array.from({ length: (buf.length - 44) / 2 }, (_, i) => buf.readInt16LE(44 + 2 * i));
   assert.equal(pcm.length, 48000);
   assert.ok(pcm.slice(0, 4790).every((x) => x === 0) && pcm.slice(43210).every((x) => x === 0));
-  // Between attack and release, fit gain and phase of a 1 kHz sine over 600 whole periods.
   const steady = pcm.slice(6000, 6000 + 48 * 600);
   let a = 0,
     b = 0;
@@ -68,7 +66,6 @@ test('export writes the master mix as 48 kHz mono WAV and MP4 audio', async () =
     b += (2 * x * Math.cos((2 * Math.PI * i) / 48)) / steady.length;
   });
   const ideal = steady.map((_, i) => a * Math.sin((2 * Math.PI * i) / 48) + b * Math.cos((2 * Math.PI * i) / 48));
-  // The 16-bit master reaches about 95 dB here and the q31 codec path about 53 dB.
   assert.ok(snr(ideal, steady) > 70);
   const { streams } = JSON.parse(
     execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', files.mp4]),

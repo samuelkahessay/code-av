@@ -2,7 +2,6 @@
 // Shared pure functions are also embedded in the standalone SVG player.
 export const RATE = 16000;
 export const MASTER_RATE = 48000;
-// A profile name is q followed by its level count.
 export const PROFILES = { q9: 9, q31: 31 };
 const N = 512;
 
@@ -144,7 +143,6 @@ export function decode(track, table) {
 
 export function signal(cue) {
   const pcm = new Float32Array(Math.round(cue.duration * MASTER_RATE));
-  // smooth is a one-pole coefficient defined at 16 kHz. Keep its cutoff and its level below 8 kHz.
   const smooth = cue.smooth ** (16000 / MASTER_RATE),
     level = Math.sqrt(MASTER_RATE / 16000);
   let phase = 0,
@@ -167,9 +165,9 @@ export function signal(cue) {
   return pcm;
 }
 
-// Low-pass at 7650 Hz with a Blackman-windowed sinc: flat to the 7400 Hz tone limit, 75 dB down from 8 kHz.
 const H = 192,
-  fc = 7650 / MASTER_RATE;
+  CUTOFF_HZ = 7650,
+  fc = CUTOFF_HZ / MASTER_RATE;
 const taps = Float64Array.from({ length: 2 * H + 1 }, (_, r) => {
   const i = r - H;
   const sinc = i ? Math.sin(2 * Math.PI * fc * i) / (Math.PI * i) : 2 * fc;
@@ -189,10 +187,10 @@ export function downsample(pcm) {
   return out;
 }
 
-// The span in seconds from the first to the last 20 ms window within 35 dB of the loudest window.
-// Null for digital silence.
+const WINDOW_SECONDS = 0.02,
+  FLOOR_DB = 35;
 export function voiced(data, rate) {
-  const size = Math.round(rate * 0.02),
+  const size = Math.round(rate * WINDOW_SECONDS),
     power = [];
   for (let i = 0; i < data.length; i += size) {
     const end = Math.min(data.length, i + size);
@@ -202,7 +200,7 @@ export function voiced(data, rate) {
   }
   const loudest = power.reduce((a, b) => Math.max(a, b), 0);
   if (loudest < 1e-10) return null;
-  const floor = loudest * 10 ** -3.5;
+  const floor = loudest * 10 ** (-FLOOR_DB / 10);
   const first = power.findIndex((p) => p >= floor),
     last = power.findLastIndex((p) => p >= floor);
   return [(first * size) / rate, Math.min(data.length, (last + 1) * size) / rate];

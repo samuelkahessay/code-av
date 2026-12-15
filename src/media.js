@@ -94,7 +94,6 @@ function source(cue, dir, i, installed) {
   if (!pcm.length) throw Error('Empty sound at ' + cue.at + 's. Check the offset or voice.');
   return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
 }
-// Decode every cue at the master rate. Preview and export both run this; only export mixes.
 export function sources(scene, dir) {
   let samples = 0,
     list;
@@ -118,7 +117,6 @@ export function sources(scene, dir) {
   });
 }
 
-// The voiced span of each speech and file cue in scene seconds. cue is the index in audio.
 export function spoken(tracks) {
   return tracks.flatMap(({ cue, data }, i) => {
     if (cue.type !== 'speech' && cue.type !== 'file') return [];

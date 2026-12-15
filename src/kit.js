@@ -1,4 +1,3 @@
-// Helpers for scene generator scripts that run with node outside the renderer.
 // Every function returns a string or a plain object. Only save() writes, and only spoken() runs say and ffmpeg.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,7 +121,7 @@ const noise = (frequency, octaves, seed, extra = {}, ...children) =>
 
 // Each look returns a <filter>. Apply it with filter="url(#id)".
 export const looks = {
-  // Film grain blended in soft light. amount 0 is invisible, 1 is heavy.
+  // amount 0 is invisible, 1 is heavy.
   grain(id, { amount = 0.5, frequency = 0.8, seed = 2 } = {}) {
     const c = amount / 3,
       row = [c, c, c, 0, 0.5 - amount / 2];
@@ -139,7 +138,7 @@ export const looks = {
       el('feComposite', { in2: 'SourceGraphic', operator: 'in' }),
     );
   },
-  // Soft noise in one colour, masked by the shape's alpha. Raise cover for fewer, thinner clouds.
+  // Raise cover for fewer, thinner clouds.
   clouds(
     id,
     { color = '#ffffff', frequency = [0.003, 0.012], octaves = 5, seed = 7, density = 3, cover = 0.48 } = {},
@@ -157,7 +156,6 @@ export const looks = {
       el('feComposite', { in2: 'SourceGraphic', operator: 'in' }),
     );
   },
-  // Lit, rocky surface multiplied over the shape.
   relief(
     id,
     {
@@ -190,7 +188,7 @@ export const looks = {
       el('feBlend', { in: 'SourceGraphic', in2: 'shade', mode: 'multiply' }),
     );
   },
-  // Water distortion. drift is a loop length in seconds that makes the surface move.
+  // drift is a loop length in seconds that makes the surface move.
   ripple(id, { frequency = [0.005, 0.1], octaves = 2, seed = 4, scale = 30, drift } = {}) {
     const [fx, fy = fx] = [frequency].flat();
     return el(
@@ -222,7 +220,6 @@ export const looks = {
       }),
     );
   },
-  // Bloom around bright shapes.
   glow(id, { blur = 10, strength = 1.5 } = {}) {
     return el(
       'filter',
