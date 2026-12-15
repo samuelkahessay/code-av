@@ -1,0 +1,159 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { voiced, wav, MASTER_RATE } from '../src/audio.js';
+import { parseScene, resolveCaptions } from '../src/scene.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'code-av-captions-'));
+process.env.CODE_AV_HOME = dir;
+const { render } = await import('../src/render.js');
+const { setup } = await import('../src/media.js');
+const kit = await import('../src/kit.js');
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+// Silence, then a tone from `from` to `to` seconds, then silence, over a seeded noise floor.
+function take(length, from, to, floor = 0) {
+  let seed = 7;
+  return Float32Array.from({ length: Math.round(length * MASTER_RATE) }, (_, i) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const t = i / MASTER_RATE,
+      hiss = floor * (seed / 2147483648 - 1);
+    return hiss + (t >= from && t < to ? 0.5 * Math.sin((2 * Math.PI * 220 * i) / MASTER_RATE) : 0);
+  });
+}
+const near = (a, b) => Math.abs(a - b) <= 0.03;
+
+test('voiced finds a tone between silences, over a noise floor, and null for silence', () => {
+  for (const floor of [0, 0.003]) {
+    const [start, end] = voiced(take(1.2, 0.313, 0.871, floor), MASTER_RATE);
+    assert.ok(near(start, 0.313) && near(end, 0.871), floor + ': ' + start + ' ' + end);
+  }
+  assert.equal(voiced(new Float32Array(9600), MASTER_RATE), null);
+});
+
+const scene = (patch) =>
+  JSON.stringify({
+    title: 'Voice',
+    duration: 2,
+    fps: 10,
+    background: '#ffffff',
+    svg: '<svg viewBox="0 0 320 180"><circle cx="160" cy="60" r="20" fill="#3060c0"/></svg>',
+    audio: [{ type: 'file', file: 'take.wav', at: 0.3, caption: { text: 'Hello there' } }],
+    ...patch,
+  });
+// The take is voiced from 0.5 to 1.1 s, so at 0.3 s the scene hears it from 0.8 to 1.4 s.
+setup();
+writeFileSync(join(dir, 'audio', 'take.wav'), wav(take(1.5, 0.5, 1.1, 0.004), MASTER_RATE));
+
+const bare = { type: 'file', file: 'take.wav', at: 0.3 };
+
+test('preview and export report the voiced span of each spoken cue, check does not', async () => {
+  const source = scene({ audio: [{ type: 'tone', hz: 440, duration: 0.2 }, bare] });
+  const { spoken } = await render(source, { mode: 'preview' });
+  assert.equal(spoken.length, 1);
+  assert.ok(spoken[0].cue === 1 && near(spoken[0].start, 0.8) && near(spoken[0].end, 1.4));
+  assert.deepEqual((await render(source)).spoken, spoken);
+  assert.equal((await render(source, { mode: 'check' })).spoken, undefined);
+});
+
+test('preview rejects a cue that runs past the duration', async () => {
+  await assert.rejects(
+    render(scene({ audio: [{ ...bare, at: 1 }] }), { mode: 'preview' }),
+    /Audio cue 0 at 1s ends at 2\.500s/,
+  );
+});
+
+// The RGB sum of one point inside the caption box, away from its text. 765 is white.
+function boxPixel(png) {
+  const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  const at = (152 * 320 + 22) * 3;
+  return rgb[at] + rgb[at + 1] + rgb[at + 2];
+}
+
+test('a file cue caption follows the voice in preview, SVG frames, SRT and scene.json', async () => {
+  const inside = await render(scene(), { mode: 'preview', time: 1.1 });
+  assert.equal(inside.spoken.length, 1);
+  const [{ cue, start, end }] = inside.spoken;
+  assert.ok(cue === 0 && near(start, 0.8) && near(end, 1.4), start + ' ' + end);
+  assert.equal(inside.captions, 1);
+  assert.ok(boxPixel(inside.files.png) < 200);
+  for (const time of [0.5, 1.75]) {
+    const outside = await render(scene(), { mode: 'preview', time });
+    assert.deepEqual(outside.spoken, inside.spoken);
+    assert.equal(boxPixel(outside.files.png), 765);
+  }
+
+  const exported = await render(scene());
+  assert.deepEqual(exported.spoken, inside.spoken);
+  const stamp = (t) => '00:00:0' + t.toFixed(3).replace('.', ',');
+  assert.equal(
+    readFileSync(exported.files.srt, 'utf8'),
+    '1\n' + stamp(start) + ' --> ' + stamp(end + 0.25) + '\nHello there\n',
+  );
+  const saved = JSON.parse(readFileSync(exported.files.source, 'utf8'));
+  assert.deepEqual(saved.audio[0].caption, { text: 'Hello there' });
+  assert.deepEqual(saved.captions, []);
+});
+
+test('caption errors name the cue', async () => {
+  await assert.rejects(
+    render(scene({ captions: [{ start: 1, end: 1.2, text: 'Busy' }] }), { mode: 'preview' }),
+    (err) => /audio cue 0/.test(err.message) && /at 1s/.test(err.message),
+  );
+  assert.throws(
+    () => parseScene(scene({ audio: [{ type: 'file', file: 'take.wav', caption: { translation: 'Hola' } }] })),
+    /audio\.0\.caption\.text/,
+  );
+  assert.throws(
+    () => parseScene(scene({ audio: [{ type: 'speech', text: 'One\nTwo', caption: {} }] })),
+    /Audio cue 0 .*caption\.text/,
+  );
+  assert.equal((await render(scene(), { mode: 'check' })).captions, 1);
+});
+
+test('resolveCaptions holds each voiced caption until the next caption or the duration', () => {
+  const { scene: parsed } = parseScene(
+    scene({
+      captions: [{ start: 1.5, end: 1.9, text: 'Then this' }],
+      audio: [
+        { type: 'file', file: 'take.wav', at: 0, caption: { text: 'First', translation: 'Primero' } },
+        { type: 'file', file: 'take.wav', at: 0.3 },
+        { type: 'speech', text: 'Last word', at: 1.2, caption: {} },
+      ],
+    }),
+  );
+  const captions = resolveCaptions(parsed, [
+    { cue: 2, start: 1.92, end: 1.98 },
+    { cue: 1, start: 0.3, end: 0.5 },
+    { cue: 0, start: 0.9, end: 1.4 },
+  ]);
+  assert.deepEqual(captions, [
+    { start: 0.9, end: 1.5, text: 'First', translation: 'Primero' },
+    { start: 1.5, end: 1.9, text: 'Then this' },
+    { start: 1.92, end: 2, text: 'Last word' },
+  ]);
+  assert.throws(
+    () => resolveCaptions(parsed, [{ cue: 0, start: 1.4, end: 1.6 }]),
+    /the caption of audio cue 0 at 1\.4s ends at 1\.6s, after the caption at 1\.5s starts/,
+  );
+});
+
+test('kit spoken gives the spans a preview reports', async () => {
+  const audio = JSON.parse(scene()).audio;
+  const { spoken } = await render(scene(), { mode: 'preview' });
+  assert.deepEqual(kit.spoken(audio), spoken);
+});
+
+test('a speech cue with an empty caption captions its own text', { skip: process.platform !== 'darwin' }, async () => {
+  const result = await render(
+    scene({ audio: [{ type: 'speech', text: 'Good morning.', at: 0.2, caption: {} }] }),
+    { mode: 'preview', time: 0.5 },
+  );
+  const [{ start, end }] = result.spoken;
+  assert.ok(near(start, 0.2) && end > start + 0.3, start + ' ' + end);
+  assert.match(readFileSync(result.files.srt, 'utf8'), /--> .*\nGood morning\.\n$/);
+  assert.ok(boxPixel(result.files.png) < 200);
+});

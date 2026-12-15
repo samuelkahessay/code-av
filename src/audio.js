@@ -189,18 +189,29 @@ export function downsample(pcm) {
   return out;
 }
 
+// The span in seconds from the first to the last 20 ms window within 35 dB of the loudest window.
+// Null for digital silence.
+export function voiced(data, rate) {
+  const size = Math.round(rate * 0.02),
+    power = [];
+  for (let i = 0; i < data.length; i += size) {
+    const end = Math.min(data.length, i + size);
+    let sum = 0;
+    for (let j = i; j < end; j++) sum += data[j] ** 2;
+    power.push(sum / (end - i));
+  }
+  const loudest = power.reduce((a, b) => Math.max(a, b), 0);
+  if (loudest < 1e-10) return null;
+  const floor = loudest * 10 ** -3.5;
+  const first = power.findIndex((p) => p >= floor),
+    last = power.findLastIndex((p) => p >= floor);
+  return [(first * size) / rate, Math.min(data.length, (last + 1) * size) / rate];
+}
+
 export function mix(duration, tracks, profile) {
   const pcm = new Float32Array(Math.round(duration * MASTER_RATE));
   for (const { cue, data } of tracks) {
     const off = Math.round(cue.at * MASTER_RATE);
-    if (off + data.length > pcm.length + 1)
-      throw Error(
-        'Audio at ' +
-          cue.at +
-          's ends at ' +
-          ((off + data.length) / MASTER_RATE).toFixed(3) +
-          's. Increase duration or shorten the cue.',
-      );
     for (let i = 0; i < data.length && off + i < pcm.length; i++) pcm[off + i] += cue.volume * data[i];
   }
   let peak = 0;

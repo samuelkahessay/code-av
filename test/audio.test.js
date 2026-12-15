@@ -4,13 +4,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { basis, encode, decode } from '../src/audio.js';
+import { basis, encode, decode, mix } from '../src/audio.js';
 import { parseScene } from '../src/scene.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'code-av-audio-'));
 process.env.CODE_AV_HOME = dir;
 const { render, browser, canvas } = await import('../src/render.js');
-const { score } = await import('../src/media.js');
+const { sources } = await import('../src/media.js');
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const table = basis();
@@ -83,7 +83,8 @@ test('a q9 scene exports profile q9 and plays the samples Node decodes', async (
   const { files } = await render(source);
   const svg = readFileSync(files.svg, 'utf8');
   assert.match(svg, /<vr:audio [^>]*profile="q9"/);
-  const { track } = score(parseScene(source).scene, dir);
+  const { scene: parsed } = parseScene(source);
+  const { track } = mix(parsed.duration, sources(parsed, dir), parsed.audioProfile);
   const engine = await browser();
   try {
     const { page, errors } = await canvas(engine, svg, 64, 64, true);
