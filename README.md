@@ -101,6 +101,49 @@ Copy this example to `pulse.json` and run `node src/cli.js render pulse.json 1`.
 
 For details see [the model instructions](src/guide.js), [scene validation](src/scene.js) and [codec notes](FORMAT.md).
 
+## Make a language lesson
+
+Run `node src/cli.js sheet examples/lesson.json 9` to see [a two-line Amharic lesson](examples/lesson.json). It works without a recording. The book moves on the word **ስር** (under). Change the dialogue or its timing and the animation follows the word.
+
+For one recording, set the scene duration to cover the file and add these fields to your scene. Keep the file in the audio folder.
+
+```json
+{
+  "audio": [{ "type": "file", "file": "conversation.wav" }],
+  "lesson": {
+    "lines": [
+      { "text": "Where is the key?" },
+      { "text": "Look under the book." }
+    ]
+  }
+}
+```
+
+For separate takes, the [generator kit](src/kit.js) measures each clip, schedules it, and calculates the scene duration. Supply the artwork once. Replacing a take then requires no new timestamps.
+
+```js
+import { dialogue, save } from './src/kit.js';
+import { readFileSync } from 'node:fs';
+
+const { svg, background, lesson } = JSON.parse(readFileSync('examples/lesson.json'));
+const turns = lesson.lines.map(({ start, end, ...line }, i) => ({
+  ...line,
+  audio: { type: 'file', file: 'take-' + (i + 1) + '.wav' },
+}));
+const clip = dialogue(turns, { speakers: lesson.speakers, gap: 0.5 });
+save('lesson.json', { svg, background, ...clip });
+```
+
+### Lesson fields
+
+- Each line takes `text` split at spaces or `words` containing objects with `text`, optional `reading`, `color`, and `breakBefore`. Use explicit words for scripts without spaces. Add `translation` to the line. The renderer measures the local fonts and wraps the text. Split a line if it needs more than three rows of text or translation.
+- Use `cue` to select a speech or file entry by its zero-based audio index. A single voice is selected automatically. Consecutive untimed lines on one cue share its audible span. The renderer uses loudness, pauses, and text length to estimate word times. Music, effects, and fast speech can shift these estimates. For a dialogue with several speakers, one recording per line gives more reliable boundaries.
+- For exact line boundaries, set `start` and `end` in scene seconds. Without a recording, the renderer distributes the words by text length and punctuation. To correct one word, set `"times": [null, 1.35, null]` on a three-word line. The second word starts at 1.35 seconds. Other words keep their estimated times where possible. Set `lesson.hold` to keep automatic lines visible for up to five extra seconds, capped at the next line or the scene end. The default is 0.25 seconds. The kit uses the gap by default.
+- Choose a style with the zero-based `speaker` index into `lesson.speakers`. The default is a centered panel near the bottom. Each style accepts `x`, `y` (top), `align` (`left`, `center`, or `right`), maximum `width`, and font `size` in artboard units. Set `accent`, `ink`, and `border` to six-digit hex colors. Use `mode` of `highlight` for the current word or `reveal` for cumulative emphasis. Set `separator` to an empty string for subtitles without spaces.
+- Set `tail` on the speaker to a point such as `[240, 350]` or an SVG group ID. The bubble follows the group's origin through camera moves. For a speaking character, draw its open mouth around the origin inside `<g id="talk" display="none">`, position the parent group, and set `"mouth": "talk"`. Speech energy drives the opening. This approximates jaw motion.
+- Add `"actions": [{"id":"lift","word":1,"offset":-0.1}]` to a line to start the SVG animation with ID `lift` a tenth of a second before the second word. Omit `word` for line start. Give each action its own animation with a duration and no absolute end.
+- Preview and export write `timings.json` and `captions.srt`. The editable scene keeps automatic entries automatic. Use lesson lines instead of regular captions in the same scene. Keep lines ordered and separate. Limits are 160 lines, 48 words per line, and 1,600 words per scene.
+
 ## How this relates to Qwen-SVG
 
 This independent implementation takes inspiration from [Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) and implements the windowed MDCT and q9 reconstruction equations in [the paper, section 3.3](https://arxiv.org/html/2612.15631v1). The default `q31` profile is a project extension that uses the same equations with 31 levels in place of 9. It packages editable vector art, motion, text and sound in a single document. The browser reconstructs the audio from coefficients and band envelopes. No remote audio file is needed.

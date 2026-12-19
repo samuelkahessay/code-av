@@ -4,8 +4,9 @@ import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { parseScene, resolveCaptions, subtitles } from './scene.js';
+import { esc, parseScene, resolveCaptions, subtitles } from './scene.js';
 import { ffmpeg, paths, report, setup, sources, spoken as measure } from './media.js';
+import { bindActions, lessonSvg, resolveLesson } from './lesson.js';
 import { makeSvg } from './document.js';
 import { mix, wav, MASTER_RATE } from './audio.js';
 
@@ -303,7 +304,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     duration: scene.duration ?? 0,
     fps: scene.fps,
     audioCues: scene.audio.length,
-    captions: scene.captions.length + scene.audio.filter((a) => a.caption).length,
+    captions: scene.lesson?.lines.length ?? scene.captions.length + scene.audio.filter((a) => a.caption).length,
   };
   if (mode === 'check') return summary;
   setup();
@@ -329,6 +330,18 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     const { master, track } =
       mode === 'export' && tracks.length ? mix(scene.duration, tracks, scene.audioProfile) : {};
     engine = await browser();
+    const lines = scene.lesson && resolveLesson(scene, tracks, spoken);
+    if (lines) {
+      bindActions(art, lines, scene.duration);
+      const probe = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
+      art.body += await lessonSvg(probe.page, lines, art, tracks, esc);
+      await probe.page.close();
+      files.timings = join(dir, 'timings.json');
+      const timings = lines.map(({ start, end, words, times }) => ({
+        start, end, words: words.map((w) => w.text), times,
+      }));
+      writeFileSync(files.timings, JSON.stringify(timings, null, 2) + '\n');
+    }
     const { page, sizes, errors } = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
     if (sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
       throw Error('Caption too long to read. Split the line into shorter timed cues.');
@@ -351,9 +364,9 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
       files.sheet = join(dir, 'sheet.png');
       writeFileSync(files.sheet, await sheet(engine, page, art, sheetTimes));
     }
-    if (captions.length) {
+    if (lines || captions.length) {
       files.srt = join(dir, 'captions.srt');
-      writeFileSync(files.srt, subtitles(captions));
+      writeFileSync(files.srt, subtitles(lines ?? captions));
     }
     if (master) {
       files.wav = join(dir, 'sound.wav');

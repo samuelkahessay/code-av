@@ -1,7 +1,8 @@
-// Every function returns a string or a plain object. Only save() writes, and only spoken() runs say and ffmpeg.
+// Every function returns a string or a plain object. Only save() writes, and spoken() and dialogue() run say and ffmpeg.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MASTER_RATE } from './audio.js';
 import { esc, parseScene } from './scene.js';
 import { report, sources, spoken as measure } from './media.js';
 
@@ -307,13 +308,41 @@ export function scene({ size: [w, h], defs, body, ...rest }) {
 // The voiced span of each speech and file cue, as a render reports it, to time animation to the voice.
 // Runs say and ffmpeg in a temporary folder. File cues read the audio folder.
 export function spoken(audio) {
+  return report(measure(decodeCues(audio)));
+}
+
+function decodeCues(audio) {
   const { scene } = parseScene(JSON.stringify({ svg: '<svg viewBox="0 0 16 16"/>', duration: 90, audio }));
   const dir = mkdtempSync(join(tmpdir(), 'code-av-'));
   try {
-    return report(measure(sources(scene, dir)));
+    return sources(scene, dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Measure full clips for sequencing. Captions use just the audible portion at render time.
+export function dialogue(turns, { speakers, gap = 0.5, hold = gap } = {}) {
+  if (!turns.length || !Number.isFinite(gap) || gap < 0 || gap > 5)
+    throw Error('Give at least one turn and a gap from 0 to 5 seconds.');
+  const lines = turns.map(({ audio, ...line }, cue) => {
+    if (!['speech', 'file'].includes(audio?.type) || audio.at != null || audio.caption ||
+        line.cue != null || line.start != null || line.end != null || line.times != null)
+      throw Error('Give each turn an untimed speech or file cue and lesson text.');
+    if (!line.text && !line.words && audio.type === 'speech') line.text = audio.text;
+    return { ...line, cue };
+  });
+  const tracks = decodeCues(turns.map((t) => t.audio));
+  const pause = Math.round(gap * MASTER_RATE);
+  let sample = pause;
+  const audio = tracks.map(({ cue, data }) => {
+    const at = sample / MASTER_RATE;
+    sample += data.length + pause;
+    return { ...cue, at };
+  });
+  const duration = sample / MASTER_RATE;
+  if (duration > 90) throw Error('Dialogue exceeds 90 seconds. Split it into shorter scenes.');
+  return { duration, audio, lesson: { lines, speakers, hold } };
 }
 
 // Validates like the renderer, then writes pretty JSON.

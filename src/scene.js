@@ -1,5 +1,6 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { z } from 'zod';
+import { lessonSchema, checkLesson } from './lesson.js';
 
 const sec = z.number().min(0).max(90);
 const span = z.number().positive().max(90);
@@ -21,6 +22,7 @@ const schema = z.strictObject({
   fps: z.number().int().min(1).max(60).default(30),
   background: hex.optional(),
   audioProfile: z.enum(['q9', 'q31']).default('q31'),
+  lesson: lessonSchema.optional(),
   captions: z
     .array(
       z.strictObject({
@@ -128,7 +130,9 @@ function artwork(source) {
     throw Error('Use viewBox="0 0 W H" with integer dimensions from 16 to 3840.');
   const [, , w, h] = vb;
   if (w * h > 8294400) throw Error('Artboard exceeds 8.29 megapixels.');
-  const ids = new Set(),
+  const animations = new Map(),
+    groups = new Map(),
+    ids = new Set(),
     refs = [],
     uses = new Map();
   let animated = false,
@@ -144,10 +148,15 @@ function artwork(source) {
     if (id) {
       if (!ident.test(id) || ids.has(id)) throw Error('Invalid or duplicate SVG id ' + id);
       ids.add(id);
+      if (tag === 'g') groups.set(id, {
+        hidden: el.getAttribute('display') === 'none',
+        transformed: el.hasAttribute('transform'),
+      });
       parentIds = [...parentIds, id];
     }
     if (tag.startsWith('animate') || tag === 'set') {
       animated = true;
+      if (id) animations.set(id, el);
       const key = el.getAttribute('attributeName');
       if (tag !== 'animateMotion' && !animatable.has(key))
         throw Error('Disallowed animation target ' + key);
@@ -233,10 +242,10 @@ function artwork(source) {
   const head = Array.from(root.attributes)
     .map((a) => a.name + '="' + esc(a.value) + '"')
     .join(' ');
-  const body = Array.from(root.childNodes)
+  const serialize = () => Array.from(root.childNodes)
     .map((n) => serializer.serializeToString(n))
     .join('');
-  return { w, h, head, body, animated };
+  return { w, h, head, body: serialize(), animated, groups, animations, serialize };
 }
 
 export function parseScene(raw) {
@@ -257,13 +266,14 @@ export function parseScene(raw) {
     );
   const scene = parsed.data,
     art = artwork(scene.svg);
-  if (!scene.duration && (scene.audio.length || scene.captions.length || art.animated))
+  if (!scene.duration && (scene.audio.length || scene.captions.length || scene.lesson || art.animated))
     throw Error('Animated art, sound and captions need a JSON scene with duration in seconds.');
   if (scene.duration && (art.w % 2 || art.h % 2)) throw Error('MP4 needs even width and height.');
   if (scene.duration && scene.duration * scene.fps * art.w * art.h > 6e9)
     throw Error('Reduce fps, duration or resolution to stay under 6 billion exported pixels.');
   if (scene.duration && scene.duration * scene.fps < 1) throw Error('Duration is shorter than a frame.');
   checkCaptionOrder(scene.captions, scene.duration);
+  checkLesson(scene, art);
   scene.audio.forEach((a, i) => {
     if (a.caption && !a.caption.text && !line.safeParse(a.text).success)
       throw Error(

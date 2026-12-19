@@ -1,0 +1,32 @@
+{
+  "title": "Under the book",
+  "duration": 5,
+  "background": "#192640",
+  "svg": "<svg viewBox='0 0 540 840'><circle cx='270' cy='302' r='211' fill='#fcdfaa'/><ellipse cx='264' cy='444' rx='141' ry='14' fill='#e4ad78'/><g transform='translate(203 406) rotate(-12)' stroke='#794224' stroke-width='4'><path d='M23 -9H140V16H126V31H108V16H94V9H23Z' fill='#ec9b2b'/><circle r='33' fill='#ffbf39'/><circle r='17' fill='#fcdfaa'/></g><g><animateTransform id='lift' attributeName='transform' type='translate' values='0 0;0 6;24 -129;25 -122' keyTimes='0;.12;.8;1' dur='.76s' fill='freeze'/><g transform='translate(257 355) rotate(-7)' stroke='#0c3638' stroke-width='4'><rect x='-133' y='-85' width='266' height='171' rx='12' fill='#026a66'/><path d='M-125 49H125V77H-125Q-142 64 -125 49' fill='#fff3d9'/><path d='M65 60H90V104L77 91L65 104Z' fill='#ce4739'/><rect x='-133' y='-106' width='266' height='159' rx='11' fill='#13857b'/><path d='M-108 -105V51M-85 -84H111V30H-85ZM-17 -25L10 -53L37 -25L10 3Z' stroke='#ffe590' stroke-width='3' fill='none'/></g></g></svg>",
+  "lesson": {
+    "speakers": [{ "y": 594, "size": 38, "accent": "#ac422d" }],
+    "lines": [
+      {
+        "start": 0,
+        "end": 2,
+        "words": [
+          { "text": "ቁልፉ", "reading": "qulfu" },
+          { "text": "የት", "reading": "yet" },
+          { "text": "ነው?", "reading": "new?" }
+        ],
+        "translation": "Where's the key?"
+      },
+      {
+        "start": 2,
+        "end": 5,
+        "words": [
+          { "text": "ከመጽሐፉ", "reading": "kemets’hafu" },
+          { "text": "ስር", "reading": "sir" },
+          { "text": "እይ።", "reading": "iy" }
+        ],
+        "translation": "Look under the book.",
+        "actions": [{ "id": "lift", "word": 1 }]
+      }
+    ]
+  }
+}
