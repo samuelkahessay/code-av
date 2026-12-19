@@ -45,7 +45,7 @@ export function voices() {
     ),
   ];
 }
-function source(cue, dir, i, installed) {
+function source(cue, dir, i, installed, file) {
   if (cue.type === 'tone' || cue.type === 'noise') return signal(cue);
   let input;
   if (cue.type === 'speech') {
@@ -63,7 +63,7 @@ function source(cue, dir, i, installed) {
       Buffer.from(cue.text + '\n'),
     );
     input = readFileSync(target);
-  } else input = localFile(paths.audio, cue.file, 24 * 1024 * 1024);
+  } else input = file;
   const pcm = command(
     ffmpeg,
     [
@@ -99,9 +99,12 @@ export function sources(scene, dir) {
     list;
   const installed = () => (list ??= voices());
   return scene.audio.map((cue, i) => {
-    const data = source(cue, dir, i, installed);
+    const file = cue.type === 'file' ? localFile(paths.audio, cue.file, 24 * 1024 * 1024) : null;
+    const copy = scene.mp4Audio === 'copy' ? copyable(file, scene.duration) : null;
+    const data = source(cue, dir, i, installed, file);
     if ((samples += data.length) > MASTER_RATE * 360)
       throw Error('More than 360 seconds of overlapping audio.');
+    if (copy) return { cue, data, copy };
     const end = Math.round(cue.at * MASTER_RATE) + data.length;
     if (end > Math.round(scene.duration * MASTER_RATE) + 1)
       throw Error(
@@ -115,6 +118,115 @@ export function sources(scene, dir) {
       );
     return { cue, data };
   });
+}
+
+function boxes(buf, from = 0) {
+  const list = [];
+  for (let at = from; at < buf.length; ) {
+    let size = buf.readUInt32BE(at),
+      head = 8;
+    if (size === 1) (size = Number(buf.readBigUInt64BE(at + 8))), (head = 16);
+    else if (size === 0) size = buf.length - at;
+    if (size < head || size > buf.length - at) throw Error('Malformed M4A box at byte ' + at + '.');
+    list.push({ type: buf.toString('latin1', at + 4, at + 8), body: buf.subarray(at + head, at + size) });
+    at += size;
+  }
+  return list;
+}
+function one(list, type) {
+  const found = list.filter((b) => b.type === type);
+  if (found.length !== 1) throw Error('mp4Audio copy needs an M4A with one ' + type + ' box.');
+  return found[0].body;
+}
+// Full boxes start with a version byte and flags. A table follows a 32-bit entry count.
+function table(body, type) {
+  const entries = boxes(body, 8);
+  if (entries.length !== body.readUInt32BE(4)) throw Error('Malformed M4A ' + type + ' box.');
+  return entries;
+}
+function clock(body) {
+  return body[0] === 1
+    ? [body.readUInt32BE(20), Number(body.readBigUInt64BE(24))]
+    : [body.readUInt32BE(12), body.readUInt32BE(16)];
+}
+// Encoders prime AAC with up to a few frames and pad the last one, in samples at the track rate.
+const PRIMING = 8192,
+  PADDING = 2048,
+  SLACK = 0.03;
+
+function plain(input) {
+  if (input.toString('latin1', 4, 8) !== 'ftyp') throw Error('mp4Audio copy needs an M4A file.');
+  const top = boxes(input);
+  const moov = top.findIndex((b) => b.type === 'moov'),
+    mdat = top.findIndex((b) => b.type === 'mdat');
+  if (moov < 0 || mdat < moov || top.some((b) => b.type === 'moof'))
+    throw Error('mp4Audio copy needs an unfragmented M4A with its moov before its media data.');
+  const movie = boxes(one(top, 'moov'));
+  const traks = movie.filter((b) => b.type === 'trak');
+  if (traks.length !== 1) throw Error('mp4Audio copy needs an M4A with one track.');
+  const track = boxes(traks[0].body),
+    media = boxes(one(track, 'mdia')),
+    info = boxes(one(media, 'minf'));
+  if (one(media, 'hdlr').toString('latin1', 8, 12) !== 'soun')
+    throw Error('mp4Audio copy needs an audio track.');
+  const refs = table(one(boxes(one(info, 'dinf')), 'dref'), 'dref');
+  if (!refs.length || refs.some((e) => e.type !== 'url ' || !(e.body.readUInt32BE(0) & 1)))
+    throw Error('mp4Audio copy needs a self-contained M4A without external data references.');
+  const codecs = table(one(boxes(one(info, 'stbl')), 'stsd'), 'stsd');
+  if (codecs.length !== 1 || codecs[0].type !== 'mp4a') throw Error('mp4Audio copy needs AAC audio.');
+  const [rate, samples] = clock(one(media, 'mdhd'));
+  if (!track.some((b) => b.type === 'edts')) return samples / rate;
+  const [scale] = clock(one(movie, 'mvhd'));
+  const elst = one(boxes(one(track, 'edts')), 'elst');
+  const v1 = elst[0] === 1,
+    size = v1 ? 20 : 12;
+  if (elst.readUInt32BE(4) !== 1 || elst.length !== 8 + size)
+    throw Error('mp4Audio copy needs an M4A without edits. Export the recording without cuts.');
+  const span = v1 ? Number(elst.readBigUInt64BE(8)) : elst.readUInt32BE(8),
+    lead = v1 ? Number(elst.readBigInt64BE(16)) : elst.readInt32BE(12),
+    play = (span / scale) * rate,
+    tail = samples - lead - play;
+  if (elst.readInt32BE(8 + size - 4) !== 0x10000 || lead < 0 || lead > PRIMING || tail < -1 || tail >= PADDING)
+    throw Error('mp4Audio copy needs an M4A without edits. Export the recording without cuts.');
+  return span / scale;
+}
+
+// mp4Audio copy muxes these exact bytes, so it trusts what they contain, never the file name.
+export function copyable(input, duration) {
+  let seconds;
+  try {
+    seconds = plain(input);
+  } catch (e) {
+    throw e instanceof RangeError ? Error('Malformed M4A: ' + e.message) : e;
+  }
+  if (Math.abs(seconds - duration) > SLACK + 1e-9)
+    throw Error(
+      'mp4Audio copy needs a duration within 30 ms of the recording, ' + seconds.toFixed(3) + 's.',
+    );
+  const head = command(
+    ffmpeg,
+    [
+      '-v',
+      'error',
+      '-protocol_whitelist',
+      'pipe',
+      '-format_whitelist',
+      'mov',
+      '-i',
+      'pipe:0',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-f',
+      'framecrc',
+      'pipe:1',
+    ],
+    input,
+  ).toString();
+  if (head.match(/^#codec_id \d+: .*$/gm)?.join() !== '#codec_id 0: aac' || !/^0,/m.test(head))
+    throw Error('mp4Audio copy needs AAC audio.');
+  return input;
 }
 
 export function spoken(tracks) {
