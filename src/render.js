@@ -195,7 +195,7 @@ async function sheet(engine, page, art, times) {
   }
 }
 
-async function movie(page, scene, files, progress) {
+async function movie(page, scene, files, progress, copy) {
   // Capture each exact SVG time. Chromium's fast PNG setting avoids a second costly deflate pass.
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setDefaultBackgroundColorOverride', {
@@ -214,7 +214,25 @@ async function movie(page, scene, files, progress) {
     '-i',
     'pipe:0',
   ];
-  if (files.wav)
+  // The copied recording arrives on its own pipe, so FFmpeg reads the checked bytes and nothing else.
+  if (copy)
+    args.push(
+      '-protocol_whitelist',
+      'pipe',
+      '-format_whitelist',
+      'mov',
+      '-i',
+      'pipe:3',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a:0',
+      '-map_chapters',
+      '-1',
+      '-c:a',
+      'copy',
+    );
+  else if (files.wav)
     args.push(
       '-i',
       files.wav,
@@ -252,16 +270,21 @@ async function movie(page, scene, files, progress) {
     'title=' + scene.title,
     files.mp4,
   );
-  const child = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  const child = spawn(ffmpeg, args, {
+    stdio: ['pipe', 'ignore', 'pipe', ...(copy ? ['pipe'] : [])],
+    windowsHide: true,
+  });
   const done = once(child, 'close').catch((e) => [1, e]);
   let stderr = '',
     pipeError;
   child.stderr.on('data', (buf) => {
     if (stderr.length < 1200) stderr += buf;
   });
-  child.stdin.on('error', (err) => {
-    pipeError = err;
-  });
+  for (const pipe of [child.stdin, child.stdio[3]])
+    pipe?.on('error', (err) => {
+      pipeError = err;
+    });
+  child.stdio[3]?.end(copy);
   const count = Math.ceil(scene.duration * scene.fps - 1e-8);
   try {
     for (let i = 0; i < count; i++) {
@@ -374,7 +397,7 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     }
     if (mode === 'export' && scene.duration) {
       files.mp4 = join(dir, 'movie.mp4');
-      await movie(page, scene, files, progress);
+      await movie(page, scene, files, progress, tracks[0]?.copy);
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
     return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken: report(spoken) };

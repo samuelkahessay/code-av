@@ -23,6 +23,7 @@ const schema = z.strictObject({
   background: hex.optional(),
   audioProfile: z.enum(['q9', 'q31']).default('q31'),
   lesson: lessonSchema.optional(),
+  mp4Audio: z.enum(['mix', 'copy']).optional(),
   captions: z
     .array(
       z.strictObject({
@@ -282,6 +283,14 @@ export function parseScene(raw) {
   });
   if (scene.audio.filter((c) => ['speech', 'file'].includes(c.type)).length > 32)
     throw Error('Limit 32 recorded or spoken cues.');
+  // The MP4 carries the recording untouched, so its cue cannot move, cut or scale it.
+  if (scene.mp4Audio === 'copy') {
+    const [a, ...more] = scene.audio;
+    if (more.length || a?.type !== 'file' || !/\.m4a$/i.test(a.file))
+      throw Error('mp4Audio copy takes exactly one file cue with an .m4a recording.');
+    if (a.volume !== 1 || a.at || a.offset || a.duration)
+      throw Error('mp4Audio copy plays the whole recording: set volume 1, at 0, offset 0 and no duration.');
+  }
   for (const a of scene.audio)
     if (a.at >= scene.duration || a.at + (a.duration ?? 0) > scene.duration + 1e-6)
       throw Error('Audio cue is outside duration at ' + a.at + 's.');
