@@ -118,7 +118,20 @@ test('MCP handshake, preview, re-open across clients, export, playback, audio an
       return res.content;
     };
     assert.equal((await c.listTools()).tools.length, 3);
-    assert.match((await call('reel_guide', {}))[0].text, /code-av/);
+    const guide = (await call('reel_guide', {}))[0].text;
+    assert.match(guide, /code-av/);
+    assert.match(guide, /lesson\.speakers/);
+    const lesson = await call('reel_render', {
+      mode: 'preview',
+      source: readFileSync('examples/lesson.json', 'utf8'),
+      time: 4.1,
+      image: false,
+    });
+    const { files: lessonFiles, id: lessonId } = JSON.parse(lesson[0].text);
+    const timing = JSON.parse(readFileSync(lessonFiles.timings, 'utf8'));
+    assert.equal(timing[1].words[1], 'ስር');
+    const reopened = JSON.parse((await call('reel_source', { reference: lessonId }))[0].text);
+    assert.deepEqual(reopened.lesson.lines[1].actions, [{ id: 'lift', word: 1, offset: 0 }]);
     const preview = await call('reel_render', {
       mode: 'preview',
       source: JSON.stringify(example),
