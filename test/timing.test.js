@@ -7,7 +7,9 @@ import { wordTimes, mouthKeys } from '../src/timing.js';
 function track(at, length, bursts, gain = 0.5) {
   const data = Float32Array.from({ length: Math.round(length * MASTER_RATE) }, (_, i) => {
     const t = i / MASTER_RATE;
-    return bursts.some(([from, to]) => t >= from && t < to) ? gain * Math.sin((2 * Math.PI * 220 * i) / MASTER_RATE) : 0;
+    return bursts.some(([from, to]) => t >= from && t < to)
+      ? gain * Math.sin((2 * Math.PI * 220 * i) / MASTER_RATE)
+      : 0;
   });
   return { cue: { at }, data };
 }
@@ -19,7 +21,8 @@ function assertOnsets(onsets, count, start, end) {
   assert.ok(onsets.every(Number.isFinite));
   assert.ok(onsets[0] >= start, `${onsets[0]} starts before ${start}`);
   assert.ok(onsets.at(-1) < end, `${onsets.at(-1)} is not before ${end}`);
-  for (let i = 1; i < onsets.length; i++) assert.ok(onsets[i] > onsets[i - 1], `onset ${i} does not increase`);
+  for (let i = 1; i < onsets.length; i++)
+    assert.ok(onsets[i] > onsets[i - 1], `onset ${i} does not increase`);
 }
 
 test('without audio, onsets start at start, stay before end and give longer words more time', () => {
@@ -80,7 +83,10 @@ test('a long pause becomes a word boundary and no word starts inside it', () => 
   near(onsets[0], 1);
   near(onsets[2], 2.85);
   assert.ok(onsets[1] > 1.15 && onsets[1] < 1.5, `two starts at ${onsets[1]}`);
-  assert.ok(onsets.every((t) => t < 1.66 || t > 2.84), 'no onset in the pause');
+  assert.ok(
+    onsets.every((t) => t < 1.66 || t > 2.84),
+    'no onset in the pause',
+  );
 });
 
 test('with audio, words split continuous speech by weight across languages', () => {
@@ -169,9 +175,18 @@ test('the mouth closes in silence and opens on speech, however loud the voice is
     keys = mouthKeys(0, 3, track(0, 3, bursts));
   assertKeys(keys, 0, 3);
   const at = (from, to) => keys.filter(([t]) => t >= from && t <= to).map(([, v]) => v);
-  assert.ok(at(0.35, 0.65).every((v) => v > 0.8), 'open while speaking');
-  assert.ok(at(1.0, 1.6).every((v) => v === 0), 'closed in the pause');
-  assert.ok(at(0, 0.1).every((v) => v === 0), 'closed before the voice');
+  assert.ok(
+    at(0.35, 0.65).every((v) => v > 0.8),
+    'open while speaking',
+  );
+  assert.ok(
+    at(1.0, 1.6).every((v) => v === 0),
+    'closed in the pause',
+  );
+  assert.ok(
+    at(0, 0.1).every((v) => v === 0),
+    'closed before the voice',
+  );
   const quiet = mouthKeys(0, 3, track(0, 3, bursts, 0.005));
   keys.forEach(([t, v], i) => {
     assert.equal(quiet[i][0], t);
@@ -204,4 +219,11 @@ test('mouth keys without a track chatter deterministically, and a silent track k
   assert.ok(mouthKeys(0, 2, track(0, 2, [])).every(([, v]) => v === 0));
   assert.throws(() => mouthKeys(3, 2));
   assert.throws(() => mouthKeys(0, 1, { data: new Float32Array(4) }));
+});
+
+test('Ethiopic syllables and punctuation receive reading time', () => {
+  const onset = (first) => wordTimes([first, 'abc'], 0, 1)[1];
+  assert.ok(onset('ሰላም') > onset('abc'));
+  assert.ok(onset('ሰላም።') > onset('ሰላም፣'));
+  assert.ok(onset('ሰላም፣') > onset('ሰላም'));
 });

@@ -21,22 +21,23 @@ function checkTrack(track) {
   return track;
 }
 
-// Relative speaking time of a token. A Han or Hangul character is a syllable, a kana a mora,
+// Relative speaking time of a token. A Han, Hangul or Ethiopic character is a syllable, a kana a mora,
 // a digit a short word and another letter about a third of a syllable. Combining marks add nothing.
 function weight(token) {
   let units = 0;
   for (const ch of token) {
-    if (/[\p{Script=Han}\p{Script=Hangul}]/u.test(ch)) units += 3;
+    if (!/[\p{L}\p{N}]/u.test(ch)) continue;
+    if (/[\p{Script=Han}\p{Script=Hangul}\p{Script=Ethiopic}]/u.test(ch)) units += 3;
     else if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)) units += 2;
     else if (/\p{N}/u.test(ch)) units += 3;
-    else if (/\p{L}/u.test(ch)) units += 1;
+    else units += 1;
   }
   return 2 + units;
 }
 
 const CLOSE = `["'»”’)\\]]*$`,
-  STOP = new RegExp(`[.!?…。！？؟।]${CLOSE}`, 'u'),
-  COMMA = new RegExp(`[,;:、，；：،]${CLOSE}`, 'u');
+  STOP = new RegExp(`[.!?…。！？؟।።፧]${CLOSE}`, 'u'),
+  COMMA = new RegExp(`[,;:、，；：،፣፤፥፦]${CLOSE}`, 'u');
 const pause = (token) => (STOP.test(token) ? 6 : COMMA.test(token) ? 3 : 0);
 
 // Mean square per HOP frame of the track over [start, end); time outside the track is silent.
@@ -111,15 +112,20 @@ function voicedOnsets(weights, runs) {
     for (let k = 0; k < n; k++) {
       let best = f[b - 1][k] + skip,
         move = 1;
-      if (k > 0 && f[b][k - 1] < best) (best = f[b][k - 1]), (move = 0);
-      if (k > 0 && f[b - 1][k - 1] + Math.abs(p[k] - at[b]) < best)
-        (best = f[b - 1][k - 1] + Math.abs(p[k] - at[b])), (move = 2);
+      if (k > 0 && f[b][k - 1] < best) {
+        best = f[b][k - 1];
+        move = 0;
+      }
+      if (k > 0 && f[b - 1][k - 1] + Math.abs(p[k] - at[b]) < best) {
+        best = f[b - 1][k - 1] + Math.abs(p[k] - at[b]);
+        move = 2;
+      }
       f[b][k] = best;
       how[b][k] = move;
     }
   }
   const anchors = [];
-  for (let b = S - 1, k = n - 1; b > 0; ) {
+  for (let b = S - 1, k = n - 1; b > 0;) {
     const move = how[b][k];
     if (move === 0) k--;
     else if (move === 1) b--;
@@ -133,7 +139,8 @@ function voicedOnsets(weights, runs) {
     const [nk, nb] = anchors[i + 1] ?? [n, S],
       v0 = at[b],
       v1 = at[nb];
-    for (let m = k; m < nk; m++) onsets[m] = toTime(v0 + ((v1 - v0) * (cum[m] - cum[k])) / (cum[nk] - cum[k]));
+    for (let m = k; m < nk; m++)
+      onsets[m] = toTime(v0 + ((v1 - v0) * (cum[m] - cum[k])) / (cum[nk] - cum[k]));
   });
   return onsets;
 }
@@ -185,7 +192,8 @@ export function mouthKeys(start, end, track) {
   checkWindow(start, end);
   track = checkTrack(track);
   const times = [start];
-  for (let i = 1; start + i / MOUTH_RATE < end - 0.25 / MOUTH_RATE; i++) times.push(round(start + i / MOUTH_RATE, 6));
+  for (let i = 1; start + i / MOUTH_RATE < end - 0.25 / MOUTH_RATE; i++)
+    times.push(round(start + i / MOUTH_RATE, 6));
   times.push(end);
 
   let open;
@@ -200,7 +208,10 @@ export function mouthKeys(start, end, track) {
       for (let f = Math.max(0, Math.floor((t - half - start) / HOP)); f < power.length; f++) {
         const mid = start + (f + 0.5) * HOP;
         if (mid >= t + half) break;
-        if (mid >= t - half) (sum += power[f]), count++;
+        if (mid >= t - half) {
+          sum += power[f];
+          count++;
+        }
       }
       const p = count ? sum / count : 0;
       if (p < loud.gate) return 0;
