@@ -137,6 +137,8 @@ save('lesson.json', { svg, background, ...clip });
 
 ### Lesson fields
 
+To add your own subtitles later, set `"panel": false` inside `lesson` or pass `panel: false` to `dialogue`. This hides the lesson text and speech bubbles and skips panel layout. Speech, mouth motion, word actions, `timings.json` and `captions.srt` stay intact. The saved scene remembers this choice. Omit `panel` or set it to `true` to show the text again.
+
 - Each line takes `text` split at spaces or `words` containing objects with `text`, optional `reading`, `color`, and `breakBefore`. Use explicit words for scripts without spaces. Add `translation` to the line. The renderer measures the local fonts and wraps the text. Split a line if it needs more than three rows of text or translation.
 - Use `cue` to select a speech or file entry by its zero-based audio index. A single voice is selected automatically. Consecutive untimed lines on one cue share its audible span. The renderer uses loudness, pauses, and text length to estimate word times. Music, effects, and fast speech can shift these estimates. For a dialogue with several speakers, one recording per line gives more reliable boundaries.
 - For exact line boundaries, set `start` and `end` in scene seconds. Without a recording, the renderer distributes the words by text length and punctuation. To correct one word, set `"times": [null, 1.35, null]` on a three-word line. The second word starts at 1.35 seconds. Other words keep their estimated times where possible. Set `lesson.hold` to keep automatic lines visible for up to five extra seconds, capped at the next line or the scene end. The default is 0.25 seconds. The kit uses the gap by default.

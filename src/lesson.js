@@ -33,6 +33,7 @@ const word = z.strictObject({
 });
 export const lessonSchema = z.strictObject({
   hold: z.number().min(0).max(5).default(0.25),
+  panel: z.boolean().optional(),
   speakers: z.array(speaker).min(1).max(32).prefault([{}]),
   lines: z
     .array(
@@ -394,11 +395,12 @@ function speaking({ start, end: stop, voiceEnd, style }, track) {
 }
 
 export async function lessonSvg(page, lines, art, tracks, escape) {
-  const metrics = await measure(page, lines);
-  const widths = new Map(metrics.widths);
+  const metrics = page && (await measure(page, lines));
+  const widths = metrics && new Map(metrics.widths);
   return lines
     .map((line, i) => {
       const mouth = line.style.mouth ? speaking(line, tracks[line.cue]) : '';
+      if (!metrics) return mouth;
       return mouth + panel(line, layout(line, art, widths), escape, metrics.paths[i]);
     })
     .join('');

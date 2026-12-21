@@ -322,7 +322,7 @@ function decodeCues(audio) {
 }
 
 // Measure full clips for sequencing. Captions use just the audible portion at render time.
-export function dialogue(turns, { speakers, gap = 0.5, hold = gap } = {}) {
+export function dialogue(turns, { speakers, gap = 0.5, hold = gap, panel } = {}) {
   if (!turns.length || !Number.isFinite(gap) || gap < 0 || gap > 5)
     throw Error('Give at least one turn and a gap from 0 to 5 seconds.');
   const lines = turns.map(({ audio, ...line }, cue) => {
@@ -342,7 +342,9 @@ export function dialogue(turns, { speakers, gap = 0.5, hold = gap } = {}) {
   });
   const duration = sample / MASTER_RATE;
   if (duration > 90) throw Error('Dialogue exceeds 90 seconds. Split it into shorter scenes.');
-  return { duration, audio, lesson: { lines, speakers, hold } };
+  const lesson = { lines, speakers, hold };
+  if (panel !== undefined) lesson.panel = panel;
+  return { duration, audio, lesson };
 }
 
 // Validates like the renderer, then writes pretty JSON.

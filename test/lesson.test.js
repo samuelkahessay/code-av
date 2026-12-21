@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { wav, MASTER_RATE } from '../src/audio.js';
 import { parseScene } from '../src/scene.js';
 
@@ -159,6 +160,9 @@ test('dialogue sequences recordings with their quiet tails and calculates the en
     [0.25, 2],
   );
   assert.equal(clip.duration, 3.75);
+  assert.ok(!('panel' in clip.lesson));
+  const clean = dialogue(turns, { gap: 0.25, panel: false });
+  assert.deepEqual(clean.lesson, { ...clip.lesson, panel: false });
   const source = JSON.stringify({ svg, ...clip });
   const result = await render(source, { mode: 'preview' });
   const [a, b] = JSON.parse(readFileSync(result.files.timings));
@@ -206,4 +210,90 @@ test('a partial correction preserves fixed onsets and keeps adjacent estimates i
   assert.ok(times[0] >= line.start && times[0] < times[1]);
   assert.ok(times[2] > times[1] && times[2] < times[3]);
   assert.throws(() => parseScene(source({ lines: [{ ...line, times: [0.5, null, 0.4, null] }] })));
+});
+
+test('a hidden panel keeps the voice, mouth, word action, timings and subtitles of the shown lesson', async () => {
+  const stage = `<svg viewBox="0 0 400 500"><rect width="400" height="500" fill="#203040"/>
+  <g transform="translate(120 70)"><g id="mouth" display="none"><ellipse rx="40" ry="30" fill="#e04050"/></g></g>
+  <g transform="translate(40 330)"><g id="speaker"/></g>
+  <circle cx="290" cy="70" r="8" fill="#ffd040"><set id="pop" attributeName="r" to="40"/></circle>
+</svg>`;
+  const input = (panel) =>
+    source(
+      {
+        panel,
+        speakers: [{ mouth: 'mouth', tail: 'speaker' }],
+        lines: [{ text: 'Hello' }, { text: 'World', actions: [{ id: 'pop', word: 0 }] }],
+      },
+      { svg: stage, audio: [file] },
+    );
+  const shown = await render(input(), { time: 0.5 });
+  const kept = await render(input(true), { time: 0.5 });
+  const hidden = await render(input(false), { time: 0.5 });
+  const read = (result, key) => readFileSync(result.files[key]);
+  for (const key of ['svg', 'png', 'srt']) assert.ok(read(kept, key).equals(read(shown, key)), key);
+  for (const key of ['timings', 'srt', 'wav']) assert.ok(read(hidden, key).equals(read(shown, key)), key);
+  const decode = (result, ...args) =>
+    execFileSync('ffmpeg', ['-v', 'error', '-i', result.files.mp4, ...args, '-'], { maxBuffer: 1 << 26 });
+  const pcm = decode(hidden, '-map', '0:a', '-f', 's16le');
+  assert.ok(pcm.equals(decode(shown, '-map', '0:a', '-f', 's16le')));
+  const audible = (time) => {
+    const start = time * MASTER_RATE;
+    for (let i = start; i < start + MASTER_RATE / 50; i++)
+      if (Math.abs(pcm.readInt16LE(i * 2)) > 1000) return true;
+    return false;
+  };
+  assert.deepEqual([0, 0.5, 0.9, 1.25, 1.75].map(audible), [false, true, false, true, false]);
+  assert.match(read(shown, 'svg').toString(), /<text/);
+  assert.doesNotMatch(read(hidden, 'svg').toString(), /<text/);
+
+  assert.equal('panel' in JSON.parse(read(shown, 'source')).lesson, false);
+  assert.equal(JSON.parse(read(hidden, 'source')).lesson.panel, false);
+  const replay = await render(read(hidden, 'source').toString(), { mode: 'preview', time: 0.5 });
+  for (const key of ['timings', 'srt', 'png']) assert.ok(read(replay, key).equals(read(hidden, key)), key);
+  assert.ok(!read(replay, 'png').equals(read(shown, 'png')));
+
+  const [W, H] = [400, 500];
+  const a = decode(shown, '-pix_fmt', 'rgb24', '-f', 'rawvideo'),
+    b = decode(hidden, '-pix_fmt', 'rgb24', '-f', 'rawvideo');
+  const red = (movie, f, x, y) => movie[((f * H + y) * W + x) * 3];
+  const changedPixels = (first, frame, second, otherFrame, from = 0, to = H) => {
+    let n = 0;
+    for (let i = from * W; i < to * W; i++) {
+      const p = (frame * W * H + i) * 3,
+        q = (otherFrame * W * H + i) * 3;
+      for (let channel = 0; channel < 3; channel++) {
+        if (Math.abs(first[p + channel] - second[q + channel]) <= 48) continue;
+        n++;
+        break;
+      }
+    }
+    return n;
+  };
+  const rest = 0,
+    speech = 3,
+    onset = Math.ceil(JSON.parse(read(shown, 'timings'))[1].times[0] * 6),
+    top = 140;
+  assert.equal(changedPixels(a, rest, b, rest), 0);
+  assert.ok(changedPixels(a, speech, a, rest, top) > 1000, 'the shown panel is on screen');
+  for (const f of [speech, onset - 1, onset]) {
+    assert.equal(changedPixels(a, f, b, f, 0, top), 0, 'mouth and action at frame ' + f);
+    assert.equal(changedPixels(b, f, b, rest, top), 0, 'no panel or tail at frame ' + f);
+  }
+  assert.ok(red(b, rest, 120, 70) < 80 && red(b, speech, 120, 70) > 150, 'mouth');
+  assert.ok(red(b, onset - 1, 315, 70) < 80 && red(b, onset, 315, 70) > 200, 'action');
+});
+
+test('a hidden panel keeps lesson validation and skips only the panel fit', async () => {
+  for (const panel of ['false', 0, null])
+    assert.throws(() => parseScene(source({ panel, lines: [simple] })), /lesson\.panel/);
+  const hidden = (lesson, patch) => source({ panel: false, lines: [simple], ...lesson }, patch);
+  for (const speaker of [{ mouth: 'speaker' }, { tail: 'missing' }, { tail: 'x" onload="' }])
+    assert.throws(() => parseScene(hidden({ speakers: [speaker] }, { audio: [file] })));
+  assert.throws(() => parseScene(hidden({ lines: [{ ...simple, actions: [{ id: 'missing' }] }] })), /animation id/);
+  assert.throws(() => parseScene(hidden({}, { captions: [simple] })), /subtitles/);
+  const narrow = { speakers: [{ width: 30, size: 36 }] };
+  await assert.rejects(render(source({ ...narrow, lines: [simple] }), { mode: 'preview' }), /does not fit/);
+  const { files } = await render(hidden(narrow), { mode: 'preview' });
+  assert.match(readFileSync(files.srt, 'utf8'), /Two words/);
 });

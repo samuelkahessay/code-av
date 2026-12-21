@@ -356,9 +356,10 @@ export async function render(input, { mode = 'export', time = 0, frames = 1, pro
     const lines = scene.lesson && resolveLesson(scene, tracks, spoken);
     if (lines) {
       bindActions(art, lines, scene.duration);
-      const probe = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
-      art.body += await lessonSvg(probe.page, lines, art, tracks, esc);
-      await probe.page.close();
+      const probe =
+        scene.lesson.panel === false ? null : await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
+      art.body += await lessonSvg(probe?.page, lines, art, tracks, esc);
+      await probe?.page.close();
       files.timings = join(dir, 'timings.json');
       const timings = lines.map(({ start, end, words, times }) => ({
         start, end, words: words.map((w) => w.text), times,
