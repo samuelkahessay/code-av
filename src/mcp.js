@@ -72,7 +72,7 @@ server.registerTool(
   'reel_render',
   {
     description:
-      'Turn the scene you authored into a standalone SVG, PNG, MP4, sound and captions locally. Use reel_guide for the format. Before export, preview with frames 6 to 9 to see motion and pacing across the whole timeline in one labeled contact sheet, then preview single times to check details.',
+      'Turn the scene you authored into a standalone SVG, PNG, MP4, sound and captions locally. Use reel_guide for the format. Before export, preview with frames 6 to 9 to see motion and pacing across the whole timeline in one labeled contact sheet, then use time for one detail or times for a sheet of selected moments.',
     inputSchema: {
       source: z
         .string()
@@ -90,9 +90,17 @@ server.registerTool(
         .int()
         .min(1)
         .max(16)
-        .default(1)
+        .optional()
         .describe(
           'Preview only. With 2 to 16, returns one contact sheet of evenly spaced frames, each labeled with its time in seconds, in reading order.',
+        ),
+      times: z
+        .array(z.number().min(0).max(90))
+        .min(2)
+        .max(16)
+        .optional()
+        .describe(
+          'Preview only. List 2 to 16 timestamps in seconds, each at or after zero and before the end of the scene. Omit frames. The labeled sheet keeps your order and any repeats.',
         ),
       image: z
         .boolean()
@@ -101,7 +109,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  async ({ source, mode, time, frames, image }, extra) => {
+  async ({ source, mode, time, frames, times, image }, extra) => {
     if (busy)
       return { isError: true, content: [msg('An export is in progress. Retry when it finishes.')] };
     busy = true;
@@ -115,7 +123,7 @@ server.registerTool(
                 method: 'notifications/progress',
                 params: { progressToken: token, progress, total },
               });
-      const result = await render(load(source), { mode, time, frames, progress });
+      const result = await render(load(source), { mode, time, frames, times, progress });
       const content = [msg(result)];
       if ((image ?? mode === 'preview') && result.files) {
         const file = result.files.sheet ?? result.files.png;

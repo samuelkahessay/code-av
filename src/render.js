@@ -132,7 +132,7 @@ function sheetSvg(shots, times, cols, rows, w, h) {
       `<svg x="${x}" y="${y}" width="${w}" height="${h}">` +
       `<image width="${w}" height="${h}" preserveAspectRatio="none" href="data:image/png;base64,${data}"/>` +
       `<rect x="${size * 0.4}" y="${size * 0.4}" height="${size * 1.5}" rx="${size * 0.3}" fill="#0b0b10" fill-opacity=".78"/>` +
-      `<text x="${size * 0.9}" y="${size * 1.15}" font-size="${size}" font-family="system-ui, sans-serif" font-weight="600" dominant-baseline="central" fill="#f4f4f6">${times[i]} s</text>` +
+      `<text x="${size * 0.9}" y="${size * 1.15}" font-size="${size}" font-family="system-ui, sans-serif" font-weight="600" dominant-baseline="central" fill="#f4f4f6">${+times[i].toFixed(6)} s</text>` +
       '</svg>'
     );
   });
@@ -157,8 +157,9 @@ async function sheet(engine, page, art, times) {
   await session.send('Emulation.setDefaultBackgroundColorOverride', {
     color: { r: 0, g: 0, b: 0, a: 1 },
   });
-  const shots = [];
+  const captured = new Map();
   for (const t of times) {
+    if (captured.has(t)) continue;
     await page.evaluate((t) => {
       const svg = document.documentElement;
       svg.pauseAnimations();
@@ -169,8 +170,9 @@ async function sheet(engine, page, art, times) {
       format: 'png',
       clip: { x: 0, y: 0, width: art.w, height: art.h, scale: w / art.w },
     });
-    shots.push(data);
+    captured.set(t, data);
   }
+  const shots = times.map((t) => captured.get(t));
   await session.send('Emulation.setDefaultBackgroundColorOverride', {});
   await session.detach();
   for (;;) {
@@ -306,20 +308,29 @@ async function movie(page, scene, files, progress, copy) {
   }
 }
 
-export async function render(input, { mode = 'export', time = 0, frames = 1, progress } = {}) {
+function previewTimes(mode, duration, frames, times) {
+  if (frames !== undefined && times !== undefined) throw Error('Choose sheet frames or times, not both.');
+  if (frames !== undefined && (!Number.isInteger(frames) || frames < 1 || frames > 16))
+    throw Error('Choose a whole number of sheet frames from 1 to 16.');
+  if (times === undefined && (frames === undefined || frames === 1)) return;
+  if (mode !== 'preview') throw Error('Contact sheets need preview mode.');
+  if (!duration)
+    throw Error('A still has one frame. Add a duration for a contact sheet, or omit frames and times.');
+  if (times === undefined)
+    return Array.from({ length: frames }, (_, i) => +(((i + 0.5) * duration) / frames).toFixed(3));
+  const message = 'Choose 2 to 16 sheet times in seconds, from 0 to before the duration.';
+  if (!Array.isArray(times) || times.length < 2 || times.length > 16) throw Error(message);
+  const selected = [...times];
+  if (selected.some((t) => !Number.isFinite(t) || t < 0 || t >= duration)) throw Error(message);
+  return selected;
+}
+
+export async function render(input, { mode = 'export', time = 0, frames, times, progress } = {}) {
   const { scene, art } = parseScene(input);
   if (!['check', 'preview', 'export'].includes(mode)) throw Error('Use check, preview or export.');
   if (!Number.isFinite(time) || time < 0 || (scene.duration ? time >= scene.duration : time !== 0))
     throw Error('Choose a frame time inside the timeline.');
-  if (!Number.isInteger(frames) || frames < 1 || frames > 16)
-    throw Error('Choose a whole number of sheet frames from 1 to 16.');
-  if (frames > 1 && mode !== 'preview') throw Error('Contact sheets need preview mode.');
-  if (frames > 1 && !scene.duration)
-    throw Error('A still has one frame. Use frames 1, or add a duration for a contact sheet.');
-  const sheetTimes =
-    frames > 1
-      ? Array.from({ length: frames }, (_, i) => +(((i + 0.5) * scene.duration) / frames).toFixed(3))
-      : undefined;
+  const sheetTimes = previewTimes(mode, scene.duration, frames, times);
   const summary = {
     title: scene.title,
     width: art.w,

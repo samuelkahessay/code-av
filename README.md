@@ -40,7 +40,7 @@ Then switch models and ask the next one to open the result ID with `reel_source`
 | Tool | What it does |
 | --- | --- |
 | `reel_guide` | Returns the authoring instructions, an example and optional installed voice and audio lists. |
-| `reel_render` | Accepts a string containing scene JSON, a still SVG, a saved filename or an earlier result ID. Choose `check`, `preview` or `export`. In `preview`, set `frames` from 2 to 16 to get one labeled contact sheet of the whole timeline. |
+| `reel_render` | Accepts a string containing scene JSON, a still SVG, a saved filename or an earlier result ID. Choose `check`, `preview` or `export`. In `preview`, set `frames` from 2 to 16 to get one labeled contact sheet of the whole timeline, or list 2 to 16 `times` in seconds to inspect chosen moments in one sheet. |
 | `reel_source` | Retrieves the editable source by ID or scene filename for another pass. |
 
 Other MCP hosts can use this configuration after replacing both paths. Use `node` directly so stdout carries only MCP messages.
@@ -65,11 +65,14 @@ Models with shell access can run the following commands from this checkout. A te
 node src/cli.js guide
 node src/cli.js check examples/night-market.json
 node src/cli.js sheet examples/night-market.json 9
+node src/cli.js sheet examples/night-market.json --times 1.75 1.8 6
 node src/cli.js preview examples/night-market.json 1.8
 node src/cli.js render examples/night-market.json 1.8
 node src/cli.js render examples/lantern.svg
 node src/cli.js voices
 ```
+
+Use `--times` with 2 to 16 timestamps in seconds, each from zero up to but excluding the scene duration. The sheet keeps your order and repeats. With `reel_render`, pass `"mode": "preview", "times": [1.75, 1.8, 6]` and omit `frames`. The result reports `sheetTimes`. The saved scene stays unchanged.
 
 Use `-` as the filename to read stdin. Run `npm link` if you want the optional `code-av` command on your PATH.
 
@@ -96,7 +99,7 @@ Copy this example to `pulse.json` and run `node src/cli.js render pulse.json 1`.
 - **Original recording.** Set `"mp4Audio": "copy"` with one `{"type":"file","file":"take.m4a","volume":1}` cue to preserve AAC packets and stereo in the MP4. Start at zero and omit the cue duration. Use a self-contained, unfragmented, single-track AAC M4A with its index first (fast start). The scene and recording must be within 30 ms of each other. Preview checks the recording. For cuts, volume changes, or additional tracks use the default mix.
 - **Subtitles.** Time two lines of Unicode text per cue. The renderer measures the text, burns it into the animation and writes an SRT. Install a font that covers your language. To skip hand timing, put `"caption": {"text": "…", "translation": "…"}` on a speech or file cue. The caption then covers the span where that cue is audible.
 - **Voice timing.** Preview and export report `spoken`, the measured start and end of every speech and file cue in scene seconds. Use it to place the next cue and to time animation to the voice. In a generator, `spoken(audio)` from the kit returns the same list before you build the scene.
-- **Outputs.** Every preview and export includes `scene.json`, `scene.svg` and `frame.png`. A preview with `frames` set adds `sheet.png`, a contact sheet at most 1920 pixels wide. Its frames sit on black, as in the MP4, and the scene cannot move or hide the time labels. Timed exports add H.264 MP4, scored exports add 48 kHz PCM WAV and captioned scenes include SRT. Preview skips mixing and movie encoding. Edit `scene.json` to render again. Keep recording files available for edits.
+- **Outputs.** Every preview and export includes `scene.json`, `scene.svg` and `frame.png`. A preview with `frames` greater than one or a list of `times` adds `sheet.png`, a contact sheet at most 1920 pixels wide. Its frames sit on black, as in the MP4, and the scene cannot move or hide the time labels. Timed exports add H.264 MP4, scored exports add 48 kHz PCM WAV and captioned scenes include SRT. Preview skips mixing and movie encoding. Edit `scene.json` to render again. Keep recording files available for edits.
 - **Limits.** Up to 90 seconds, 60 fps, 3840 pixels per side, 8.29 megapixels, six billion rendered pixels per clip and 1 MB of input. Use even dimensions for movies. A full 1080 × 1920 clip at 30 fps fits the 90-second limit. Split longer videos into shots.
 - **Paths.** Set `CODE_AV_HOME` to change the parent of `audio/`, `scenes/` and `renders/`. The MCP server only accepts saved input filenames within `scenes/` or result IDs. The CLI can read an explicit path. Set `CODE_AV_CHROMIUM` to use a specific compatible Chromium executable.
 
@@ -109,6 +112,7 @@ For details see [the model instructions](src/guide.js), [scene validation](src/s
 ```sh
 node examples/signal-crew.js signal-crew.json
 node src/cli.js sheet signal-crew.json
+node src/cli.js sheet signal-crew.json --times 0.625 1.25 4 5
 ```
 
 - Draw each part relative to its attachment point at `0 0`. Nest `joint([x, y], angle, ...children)` for a shoulder, elbow and hand. Put the prop inside the hand. The outer SVG group places the joint and the inner group rotates it in degrees. A `move('rotate', ...)` child replaces only that angle.
