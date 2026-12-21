@@ -5,10 +5,9 @@ const size = [1280, 720];
 const ground = 586;
 const [thigh, shin, foot] = [46, 44, 12];
 
-// Degrees. 0 hangs a limb straight down and negative swings it forward. lift is the hip height.
 export const poses = {
-  seated: { lift: shin + foot, hip: -90, knee: 90, shoulder: -50, elbow: -55, wrist: -75 },
-  standing: { lift: thigh + shin + foot, hip: 0, knee: 0, shoulder: -40, elbow: -80, wrist: -60 },
+  seated: { hipHeight: shin + foot, hip: -90, knee: 90, shoulder: -50, elbow: -55, wrist: -75 },
+  standing: { hipHeight: thigh + shin + foot, hip: 0, knee: 0, shoulder: -40, elbow: -80, wrist: -60 },
 };
 
 const rect = (x, y, width, height, fill, rx = Math.min(width, height) / 2) =>
@@ -18,9 +17,15 @@ const cloth = [
   'M0 44C-22 56-48 34-78 50V92C-48 78-22 98 0 92Z',
 ];
 
-// One drawing for every robot. Its ids are <prefix>-tip (bubble tail), <prefix>-mouth and <prefix>-wave.
+const robotIds = (prefix) => ({
+  tip: prefix + '-tip',
+  mouth: prefix + '-mouth',
+  wave: prefix + '-wave',
+});
+
 export function robot(prefix, { x, pose, facing = 1, body, deep, trim, flag, delay = 0 }) {
-  const { lift, hip, knee, shoulder, elbow, wrist } = poses[pose];
+  const ids = robotIds(prefix);
+  const { hipHeight, hip, knee, shoulder, elbow, wrist } = poses[pose];
   const leg = (dx, tone) =>
     joint(
       [dx, 0],
@@ -50,12 +55,12 @@ export function robot(prefix, { x, pose, facing = 1, body, deep, trim, flag, del
         animate('ry', [7, 7, 0.8, 7], 3.8, { keyTimes: [0, 0.9, 0.95, 1], begin: -delay * 2 }),
       ),
     ),
-    el('g', { id: prefix + '-tip', transform: 'translate(16 -92)' }),
+    el('g', { id: ids.tip, transform: 'translate(16 -92)' }),
     el(
       'g',
       { transform: 'translate(11 -38)' },
       rect(-9, -1.5, 18, 3, trim),
-      el('g', { id: prefix + '-mouth', display: 'none' }, el('ellipse', { rx: 10, ry: 7, fill: trim })),
+      el('g', { id: ids.mouth, display: 'none' }, el('ellipse', { rx: 10, ry: 7, fill: trim })),
     ),
   );
   const hand = joint(
@@ -71,13 +76,13 @@ export function robot(prefix, { x, pose, facing = 1, body, deep, trim, flag, del
     el('circle', { r: 11, fill: deep }),
   );
   const wave = move('rotate', [elbow, elbow + 35, elbow - 12, elbow + 35, elbow], 1.4, {
-    id: prefix + '-wave',
+    id: ids.wave,
     ease: 'inOut',
     repeat: 'freeze',
   });
   return el(
     'g',
-    { transform: 'translate(' + x + ' ' + (ground - lift) + ') scale(' + facing + ' 1)' },
+    { transform: 'translate(' + x + ' ' + (ground - hipHeight) + ') scale(' + facing + ' 1)' },
     leg(-12, deep),
     joint([-12, -92], 8, rect(-8, -8, 16, 50, deep), joint([0, 42], -14, rect(-7, -6, 14, 44, deep))),
     rect(-28, -16, 56, 26, deep, 12),
@@ -117,7 +122,7 @@ const crew = [
     },
     bubble: { x: 1224, align: 'right', accent: '#c8245e' },
   },
-];
+].map((actor) => ({ ...actor, ids: robotIds(actor.prefix) }));
 
 const lines = [
   {
@@ -125,7 +130,7 @@ const lines = [
     start: 0.4,
     end: 2.6,
     text: 'Night train, right on time!',
-    actions: [{ id: 'pip-wave', word: 1 }],
+    actions: [{ id: crew[0].ids.wave, word: 1 }],
   },
   {
     speaker: 1,
@@ -133,7 +138,7 @@ const lines = [
     end: 5.4,
     text: 'Flags up, signal clear!',
     actions: [
-      { id: 'odo-wave', word: 1 },
+      { id: crew[1].ids.wave, word: 1 },
       { id: 'signal-go', word: 3 },
     ],
   },
@@ -190,7 +195,7 @@ const bench = [
   rect(242, 470, 236, 12, '#6b3f34', 5),
   rect(242, 490, 236, 12, '#6b3f34', 5),
   [262, 450].map((x) => rect(x, 470, 10, ground - 470, '#2a2148', 3)),
-  rect(236, ground - poses.seated.lift, 248, 14, '#8c5541', 6),
+  rect(236, ground - poses.seated.hipHeight, 248, 14, '#8c5541', 6),
 ];
 
 const lamp = [
@@ -246,7 +251,6 @@ const world = [
   crew.map(({ prefix, look }) => robot(prefix, look)),
 ];
 
-// Supply one speech or file cue per speaker, placed on the eight-second timeline.
 export function build({ voices, panel } = {}) {
   const dialogue = structuredClone(lines);
   if (voices) {
@@ -276,13 +280,13 @@ export function build({ voices, panel } = {}) {
     audio: structuredClone([...tones, ...(voices ?? [])]),
     lesson: {
       panel,
-      speakers: crew.map(({ prefix, bubble }) => ({
+      speakers: crew.map(({ ids, bubble }) => ({
         ...bubble,
         y: 100,
         width: 520,
         size: 40,
-        tail: prefix + '-tip',
-        mouth: voices && prefix + '-mouth',
+        tail: ids.tip,
+        mouth: voices && ids.mouth,
       })),
       lines: dialogue,
     },
