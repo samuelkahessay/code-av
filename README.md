@@ -102,6 +102,19 @@ Copy this example to `pulse.json` and run `node src/cli.js render pulse.json 1`.
 
 For details see [the model instructions](src/guide.js), [scene validation](src/scene.js) and [codec notes](FORMAT.md).
 
+## Reuse a character in different poses
+
+[Signal Crew](examples/signal-crew.js) draws one robot seated and another standing. Both use the same `robot()` drawing. Change that drawing once and rerun the generator to update both. Earlier saved scenes keep their own SVG.
+
+```sh
+node examples/signal-crew.js signal-crew.json
+node src/cli.js sheet signal-crew.json
+```
+
+- Draw each part relative to its attachment point at `0 0`. Nest `joint([x, y], angle, ...children)` for a shoulder, elbow and hand. Put the prop inside the hand. The outer SVG group places the joint and the inner group rotates it in degrees. A `move('rotate', ...)` child replaces only that angle.
+- Give each instance a unique prefix. Pass an `id` to `move` or `animate` and use it in a lesson action. In the example, `pip-wave` and `odo-wave` start on different words.
+- The example includes local sound effects. For mouth movement, pass `build({ voices: [pip, odo] })` one speech or file cue per robot, timed to its lines on the eight-second timeline. Use `build({ panel: false })` for clean artwork.
+
 ## Make a language lesson
 
 Run `node src/cli.js sheet examples/lesson.json 9` to see [a two-line Amharic lesson](examples/lesson.json). It works without a recording. The book moves on the word **ስር** (under). Change the dialogue or its timing and the animation follows the word.

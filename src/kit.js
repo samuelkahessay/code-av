@@ -76,11 +76,12 @@ function past(from, to) {
   return b.map((v, i) => v + (v - a[i]) * PAST);
 }
 
-function timing(values, dur, { begin, repeat = 'indefinite', ease: name, keyTimes }) {
+function timing(values, dur, { id, begin, repeat = 'indefinite', ease: name, keyTimes }) {
   let list = Array.isArray(values) ? values : String(values).split(';');
   const curve = name || keyTimes ? ease(name ?? 'linear', keyTimes ?? list.length - 1) : {};
   if (name === 'overshoot') list = list.flatMap((v, i) => (i ? [past(list[i - 1], v), v] : [v]));
   return {
+    id,
     values: list.map(fmt).join(';'),
     dur: fmt(dur) + 's',
     begin: begin == null ? null : fmt(begin) + 's',
@@ -90,6 +91,7 @@ function timing(values, dur, { begin, repeat = 'indefinite', ease: name, keyTime
 }
 
 // values is an array (items may be [x, y] pairs) or a ';' list. repeat is 'indefinite', 'freeze' or a count.
+// id names the animation, so a lesson action can start it on a word.
 export const animate = (attr, values, dur, opts = {}) =>
   el('animate', { attributeName: attr, ...timing(values, dur, opts) });
 
@@ -100,6 +102,15 @@ export const move = (type, values, dur, opts = {}) =>
     ...timing(values, dur, opts),
     additive: opts.additive && 'sum',
   });
+
+// Attaches children at [x, y], turned angle degrees about that point. Draw children with the joint at 0 0.
+// A move('rotate', degrees, ...) child replaces angle while it runs and keeps the attachment.
+export const joint = ([x, y], angle, ...children) =>
+  el(
+    'g',
+    { transform: 'translate(' + fmt([x, y]) + ')' },
+    el('g', { transform: 'rotate(' + fmt(angle) + ')' }, ...children),
+  );
 
 // stops are [offset, color, opacity?]. Linear gradients run top to bottom unless attrs say otherwise.
 export function gradient(id, stops, { radial, ...attrs } = {}) {
