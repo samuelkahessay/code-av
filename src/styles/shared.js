@@ -20,22 +20,28 @@ export const outline = (blur, ink, [slope, intercept] = [11, -0.7]) => [
 ];
 
 // The flat colour a surface shows where light meets it squarely. whiten is how far the key light is taken toward white.
-export const dye = (whiten) => (id, color, light) => {
-  const key = parse(mix(light.key, '#ffffff', whiten));
-  const seen = parse(color).map((v, i) => Math.round(255 * v * key[i]).toString(16).padStart(2, '0'));
-  return el('linearGradient', { id }, el('stop', { offset: 0, 'stop-color': '#' + seen.join('') }));
-};
+export function dye(whiten) {
+  return (id, color, light) => {
+    const key = parse(mix(light.key, '#ffffff', whiten));
+    const seen = parse(color).map((v, i) => Math.round(255 * v * key[i]).toString(16).padStart(2, '0'));
+    return el('linearGradient', { id }, el('stop', { offset: 0, 'stop-color': '#' + seen.join('') }));
+  };
+}
 // Background planes lose share of the blur that toy gives them.
-export const veil = (share) => (id, blur) => el('filter', { id, x: '-10%', y: '-10%', width: '120%', height: '120%' }, el('feGaussianBlur', { stdDeviation: round(blur * share) }));
+export function veil(share) {
+  return (id, blur) => el('filter', { id, x: '-10%', y: '-10%', width: '120%', height: '120%' }, el('feGaussianBlur', { stdDeviation: round(blur * share) }));
+}
 // wash lists [offset, opacity] for soft. A fade stays long and smooth in every style.
-export const falloff = (wash) => (id, kind, color, held) => {
-  const steps = kind === 'soft' ? wash : each(8, (i) => [i / 7, (1 - i / 7) ** 2 * (1 + (2 * i) / 7)]);
-  return el(
-    kind === 'soft' ? 'radialGradient' : 'linearGradient',
-    { id, ...(kind === 'fade' && { x2: 0, y1: held || null, y2: 1 }) },
-    steps.map(([offset, v]) => el('stop', { offset: round(offset), 'stop-color': color, 'stop-opacity': round(v) })),
-  );
-};
+export function falloff(wash) {
+  return (id, kind, color, held) => {
+    const steps = kind === 'soft' ? wash : each(8, (i) => [i / 7, (1 - i / 7) ** 2 * (1 + (2 * i) / 7)]);
+    return el(
+      kind === 'soft' ? 'radialGradient' : 'linearGradient',
+      { id, ...(kind === 'fade' && { x2: 0, y1: held || null, y2: 1 }) },
+      steps.map(([offset, v]) => el('stop', { offset: round(offset), 'stop-color': color, 'stop-opacity': round(v) })),
+    );
+  };
+}
 
 // The corners and depth of cast.js's lips, with a rounder curve.
 export const lips = ([w, l, r, top, bottom]) => {

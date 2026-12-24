@@ -200,7 +200,7 @@ test('a drawn speaker keeps the mood in the open mouth', () => {
 
 test("speakers take the panel colours of their shot's style, and their own colours win", () => {
   const turn = (who) => ({ who, text: 'Hello there', seconds: 1 });
-  const made = (style, shots) => story({ size, style, speakers: { ann: { y: 120 }, bob: { accent: '#00aa55', y: 120 } }, shots: shots.map((own) => ({ ...own, turns: [turn('ann'), turn('bob')], draw: () => ({ body: '' }) })) });
+  const made = (style, shots) => story({ size, style, speakers: { ann: { y: 120, accent: undefined }, bob: { accent: '#00aa55', y: 120 } }, shots: shots.map((own) => ({ ...own, turns: [turn('ann'), turn('bob')], draw: () => ({ body: '' }) })) });
   const colours = ({ lesson }) => lesson.speakers.map(({ accent, ink, border, y }) => ({ accent, ink, border, y }));
   const { panel } = styles.ligne;
   assert.deepEqual(panel, { accent: '#c9382e', ink: '#14171f', border: '#14171f' });

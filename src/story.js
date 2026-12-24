@@ -71,7 +71,8 @@ export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', 
       if (!index.has(key)) {
         index.set(key, styles.length);
         const id = 's' + n + '-' + line.who;
-        styles.push({ ...styleOf(shot.style ?? style).panel, ...speakers[line.who], ...(seen && { mouth: id + '-mouth', rest: id + '-rest' }) });
+        const own = Object.fromEntries(Object.entries(speakers[line.who] ?? {}).filter(([, v]) => v !== undefined));
+        styles.push({ ...styleOf(shot.style ?? style).panel, ...own, ...(seen && { mouth: id + '-mouth', rest: id + '-rest' }) });
       }
       const item = { speaker: index.get(key), start: spokenAt.start, end: spokenAt.end, words: line.words, times: spokenAt.words };
       if (track) {

@@ -40,7 +40,7 @@ function surface(id, material, size, flip, light) {
     el('feComposite', { in: 'SourceGraphic', in2: 'tone', operator: 'arithmetic', k1: 1, result: 'body' }),
     // A hard white spot where the surface turns to the light, cut from the same dome.
     shiny.has(material) && [
-      el('feSpecularLighting', { in: 'dome', surfaceScale: round(reach * 1.6), specularConstant: 1, specularExponent: 24, 'lighting-color': '#ffffff', result: 'shine' }, el('feDistantLight', { azimuth: deg, elevation: light.height + 10 })),
+      el('feSpecularLighting', { in: 'dome', surfaceScale: round(reach * 1.6), specularConstant: 1, specularExponent: 24, 'lighting-color': '#ffffff', result: 'shine' }, el('feDistantLight', { azimuth: deg, elevation: Math.min(76, light.height + 10) })),
       // Eight-bit height steps make the raw highlight ragged, so it is smoothed before it is cut.
       el('feGaussianBlur', { in: 'shine', stdDeviation: round(Math.min(4, reach * 0.25)), result: 'shine' }),
       el('feComponentTransfer', { in: 'shine', result: 'spot' }, el('feFuncA', { type: 'linear', slope: 20, intercept: -10 })),
