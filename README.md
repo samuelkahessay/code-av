@@ -95,8 +95,10 @@ Copy this example to `pulse.json` and run `node src/cli.js render pulse.json 1`.
 - **Artwork and movement.** Use a zero-origin viewBox, groups, paths, text, gradients, masks, clip paths, local references and SMIL animation. Use presentation attributes. Author input excludes CSS, JavaScript, remote URLs and raster images. The renderer adds its own fixed player to timed SVGs.
 - **Texture and light.** Filters include turbulence, displacement maps, diffuse and specular lighting, morphology and component transfer. Use them for grain, clouds, lit surfaces, rippling water and bloom. `numOctaves` takes an integer from 1 to 6. `feImage` and external references stay blocked. [The model instructions](src/guide.js) give a recipe for each look.
 - **Generators.** Write a large scene as a Node script that imports [`src/kit.js`](src/kit.js) and saves the JSON. The kit has markup and SMIL builders, named easing, a `looks` registry of filters, a pan and zoom `camera`, `parallax` layers and a seeded `rng`. `save` validates the scene before it writes. See [Dusk Harbor](examples/dusk-harbor.js).
+- **Lit artwork.** Name what a shape is made of and which light the shot has. The kit writes the filters for shading, highlights, rim light and shadows. See [Light a scene](#light-a-scene).
 - **Sound.** Mix tones, filtered noise, [installed macOS voices](examples/speech.json) or recordings. Put a WAV, MP3, FLAC, AIFF, M4A or OGG in `~/Movies/CodeAV/audio/` and use `{"type":"file","file":"voice.wav","at":0.3}`. Choose a suitable licensed voice or recording before publishing. System voices and fonts vary by computer. The WAV and the default MP4 soundtrack carry the full 48 kHz mono mix. Only the score inside the playable SVG is compressed and limited to 8 kHz. Set `"audioProfile": "q9"` for a smaller, rougher embedded score than the default `q31`.
-- **Original recording.** Set `"mp4Audio": "copy"` with one `{"type":"file","file":"take.m4a","volume":1}` cue to preserve AAC packets and stereo in the MP4. Start at zero and omit the cue duration. Use a self-contained, unfragmented, single-track AAC M4A with its index first (fast start). The scene and recording must be within 30 ms of each other. Preview checks the recording. For cuts, volume changes, or additional tracks use the default mix.
+- **Slower speech.** Add `speed` from 0.5 to 1.5 to a file cue. The pitch stays the same. `offset` and `duration` still count seconds of the recording. Word times and mouths follow the new speed.
+- **Original recording.** Set `"mp4Audio": "copy"` with one `{"type":"file","file":"take.m4a","volume":1}` cue to preserve AAC packets and stereo in the MP4. Start at zero and omit the cue duration and speed. Use a self-contained, unfragmented, single-track AAC M4A with its index first (fast start). The scene and recording must be within 30 ms of each other. Preview checks the recording. For cuts, volume changes, or additional tracks use the default mix.
 - **Subtitles.** Time two lines of Unicode text per cue. The renderer measures the text, burns it into the animation and writes an SRT. Install a font that covers your language. To skip hand timing, put `"caption": {"text": "…", "translation": "…"}` on a speech or file cue. The caption then covers the span where that cue is audible.
 - **Voice timing.** Preview and export report `spoken`, the measured start and end of every speech and file cue in scene seconds. Use it to place the next cue and to time animation to the voice. In a generator, `spoken(audio)` from the kit returns the same list before you build the scene.
 - **Outputs.** Every preview and export includes `scene.json`, `scene.svg` and `frame.png`. A preview with `frames` greater than one or a list of `times` adds `sheet.png`, a contact sheet at most 1920 pixels wide. Its frames sit on black, as in the MP4, and the scene cannot move or hide the time labels. Timed exports add H.264 MP4, scored exports add 48 kHz PCM WAV and captioned scenes include SRT. Preview skips mixing and movie encoding. Edit `scene.json` to render again. Keep recording files available for edits.
@@ -104,6 +106,49 @@ Copy this example to `pulse.json` and run `node src/cli.js render pulse.json 1`.
 - **Paths.** Set `CODE_AV_HOME` to change the parent of `audio/`, `scenes/` and `renders/`. The MCP server only accepts saved input filenames within `scenes/` or result IDs. The CLI can read an explicit path. Set `CODE_AV_CHROMIUM` to use a specific compatible Chromium executable.
 
 For details see [the model instructions](src/guide.js), [scene validation](src/scene.js) and [codec notes](FORMAT.md).
+
+## Light a scene
+
+[Firefly Inn](examples/firefly-inn.js) is a 13.7-second story whose lantern lights up a dark room. All of its art, light and sound come from the generator.
+
+```sh
+node examples/firefly-inn.js firefly-inn.json
+node src/cli.js sheet firefly-inn.json
+node src/cli.js render firefly-inn.json 6
+```
+
+[`src/light.js`](src/light.js) holds two tables. `materials` says how light behaves on a substance such as `clay`, `metal`, `wool` or `skin`. `lights` says where the light stands and what colour it has: `day`, `golden`, `lamp`, `window`, `dusk` or `night`. Artwork names a material. The scene names a light. To see the same art at another time of day, change one word.
+
+```js
+import { el, save, scene } from './src/kit.js';
+import { fade, lit, soft } from './src/light.js';
+
+const pot = [
+  el('path', { d: 'M330 250H390V400H330Z', fill: '#a4583a', filter: lit('clay', 'm') }),
+  el('ellipse', { cx: 360, cy: 440, rx: 130, ry: 104, fill: '#a4583a', filter: lit('clay', 'l') }),
+];
+save('pot.json', scene({
+  size: [720, 720],
+  light: 'golden',
+  body: [
+    el('rect', { width: 720, height: 720, fill: '#d9a066' }),
+    fade(0, 0, 720, 500, '#7a4a3a', 0.6),
+    soft(380, 536, 170, 22, '#2a0c1a', 0.7),
+    pot,
+  ],
+}));
+```
+
+- **Size.** The second argument of `lit` says how far light wraps in from the edge: `s` for shapes under 44 units on the short side, `m` under 100, `l` under 240 and `xl` above that. Put thin parts such as handles in their own `s` group. For a large flat surface use `s` and paint its shading with `soft`.
+- **Your own light.** Pass `lights: { cave: { from: 250, height: 30, key: '#88aaff' } }` to `scene` or `story`, then use the name `cave`. Fields you leave out come from `day`. Colours are hex.
+- **Fill colours.** A full light raises exposure, so near-white fills lose their shading. Use `#efe2c8` in place of `#ffffff`. `dyed('#a07050')` is a flat fill that follows the light without a filter.
+- **Air.** `soft`, `fade`, `motes`, `beams` and `vapor` draw glows, haze, dust, light beams and steam. All except `beams` work without filters and cost little.
+- **Depth.** Give `camera` a list that holds `plane(distance, art, { blur })`. The subject is at 1, a hill at 4 and a branch in front of the lens at 0.6. Far planes move less than near ones.
+- **Light that changes.** `relight(draw, [before, after], { from, at, dur, size })` spreads a second light over the picture from a point. It draws the art twice. A lesson mouth inside it moves only before the change.
+- **Mirrors and turns.** Mirror lit art with `flipped(art)`. A plain `scale(-1 1)`, or a static `rotate(180)`, turns the art black in Chromium. `move('rotate', ...)` avoids the angle for you. Turn a static group by 179.95 degrees.
+- **Render time.** Chromium runs a filter again on every frame in which its shape moves. Put one filter on a group, not on each shape in it. Trim large lit shapes to the part the camera sees.
+
+`person` and `puppet` in [`src/cast.js`](src/cast.js) are lit in the same way. Their `dangle` list holds parts that swing after the body, such as an earring or a tail. `cast: true` on a person throws a shadow on the wall behind. In [`story`](src/story.js), `light` sets the light of every shot, a shot can name its own, and `finish: false` leaves out the bloom and colour grade.
 
 ## Reuse a character in different poses
 
@@ -118,6 +163,39 @@ node src/cli.js sheet signal-crew.json --times 0.625 1.25 4 5
 - Draw each part relative to its attachment point at `0 0`. Nest `joint([x, y], angle, ...children)` for a shoulder, elbow and hand. Put the prop inside the hand. The outer SVG group places the joint and the inner group rotates it in degrees. A `move('rotate', ...)` child replaces only that angle.
 - Give each instance a unique prefix. Pass an `id` to `move` or `animate` and use it in a lesson action. In the example, `pip-wave` and `odo-wave` start on different words.
 - The example includes local sound effects. For mouth movement, pass `build({ voices: [pip, odo] })` one speech or file cue per robot, timed to its lines on the eight-second timeline. Use `build({ panel: false })` for clean artwork.
+
+## Stage a story
+
+`story` from [`src/story.js`](src/story.js) turns a shot list into a scene. It measures each recording first and then draws, so gestures, cuts and camera moves can follow the words. `person` and `puppet` from [`src/cast.js`](src/cast.js) draw characters from a list of poses.
+
+```js
+import { save } from './src/kit.js';
+import { story } from './src/story.js';
+import { person } from './src/cast.js';
+
+const ada = { skin: '#8d5a3a', shade: '#74452b', top: '#3c7a5b', trim: '#e6b94a', bottom: '#33415e', hairColor: '#20151a' };
+save('wave.json', story({
+  title: 'A wave',
+  size: [720, 1280],
+  background: '#f2d9b0',
+  shots: [{
+    turns: [{ who: 'ada', seconds: 1.4, text: 'Over here!' }],
+    draw: (shot) => ({
+      body: person(shot.id('ada'), ada, {
+        at: [360, 1000], scale: 1.6, span: [shot.start, shot.end],
+        keys: [{ mood: 'happy' }, { t: shot.at(0, 1), R: [112, -196], gripR: 'open', palmR: 180, mood: 'bliss' }],
+      }),
+      camera: [{ t: shot.start, x: 360, y: 640 }, { t: shot.end, x: 360, y: 600, zoom: 1.15 }],
+    }),
+  }],
+}));
+```
+
+- **Shots.** Each shot takes `turns`, `lead` (seconds before the first line), `gap`, `hold` (time to react after the last line) and `draw`. `draw` receives the shot with `start`, `end`, `lines` and `at(line, word, offset)`, all in scene seconds. It returns `body` and optional `camera` keyframes and `audio` cues. `id(name)` keeps ids unique between shots.
+- **Turns.** Give a turn an `audio` cue, or a length in `seconds` for a silent line. Add `text` or `words`, and a `translation`. Pass `onsets` when you know where each word starts in its recording. Set `off: true` for a voice from off screen.
+- **Poses.** The first key is the starting pose. Every later key has a time `t`, an optional `dur` and only what changes: `mood`, `look`, `turn`, `tilt`, `lean`, `hop`, `flush`, `at`, `walk`, and the hands `L` and `R` with their grips and palms. Hands are targets measured from the hip. The arm bends to reach them, and a target out of reach is an error. Pass markup in `hold.L` or `hold.R` to put a prop in a hand.
+- **Moods.** `neutral`, `happy`, `soft`, `smug`, `deadpan`, `worried`, `sad`, `shock`, `angry` and the rest of `moods` set brows, lids, pupils and mouth together. `puppet` puts the same face on an animal or an object.
+- **Sound.** Tones and noise drop to 35 percent of their volume while a line is spoken. Change this with `duck`. Give `audio` as a list, or as a function of the finished duration for a music bed.
 
 ## Make a language lesson
 
@@ -156,11 +234,12 @@ save('lesson.json', { svg, background, ...clip });
 
 To add your own subtitles later, set `"panel": false` inside `lesson` or pass `panel: false` to `dialogue`. This hides the lesson text and speech bubbles and skips panel layout. Speech, mouth motion, word actions, `timings.json` and `captions.srt` stay intact. The saved scene remembers this choice. Omit `panel` or set it to `true` to show the text again.
 
-- Each line takes `text` split at spaces or `words` containing objects with `text`, optional `reading`, `color`, and `breakBefore`. Use explicit words for scripts without spaces. Add `translation` to the line. The renderer measures the local fonts and wraps the text. Split a line if it needs more than three rows of text or translation.
+- Each line takes `text` split at spaces or `words` containing objects with `text`, optional `reading`, `color`, `gloss` and `breakBefore`. `gloss` names the words of the `translation` that this word means, and they take the same `color`. Use explicit words for scripts without spaces. Add `translation` to the line. The renderer measures the local fonts and wraps the text. Split a line if it needs more than three rows of text or translation.
 - Use `cue` to select a speech or file entry by its zero-based audio index. A single voice is selected automatically. Consecutive untimed lines on one cue share its audible span. The renderer uses loudness, pauses, and text length to estimate word times. Music, effects, and fast speech can shift these estimates. For a dialogue with several speakers, one recording per line gives more reliable boundaries.
 - For exact line boundaries, set `start` and `end` in scene seconds. Without a recording, the renderer distributes the words by text length and punctuation. To correct one word, set `"times": [null, 1.35, null]` on a three-word line. The second word starts at 1.35 seconds. Other words keep their estimated times where possible. Set `lesson.hold` to keep automatic lines visible for up to five extra seconds, capped at the next line or the scene end. The default is 0.25 seconds. The kit uses the gap by default.
 - Choose a style with the zero-based `speaker` index into `lesson.speakers`. The default is a centered panel near the bottom. Each style accepts `x`, `y` (top), `align` (`left`, `center`, or `right`), maximum `width`, and font `size` in artboard units. Set `accent`, `ink`, and `border` to six-digit hex colors. Use `mode` of `highlight` for the current word or `reveal` for cumulative emphasis. Set `separator` to an empty string for subtitles without spaces.
-- Set `tail` on the speaker to a point such as `[240, 350]` or an SVG group ID. The bubble follows the group's origin through camera moves. For a speaking character, draw its open mouth around the origin inside `<g id="talk" display="none">`, position the parent group, and set `"mouth": "talk"`. Speech energy drives the opening. This approximates jaw motion.
+- Set `tail` on the speaker to a point such as `[240, 350]` or an SVG group ID. The bubble follows the group's origin through camera moves. For a speaking character, draw its open mouth around the origin inside `<g id="talk" display="none">`, position the parent group, and set `"mouth": "talk"`. Speech energy drives the opening. This approximates jaw motion. If the character also has a drawn expression, put its closed mouth in a visible group and name it in `rest`. It hides while the voice is audible and comes back when the voice stops. `person` and `puppet` provide both groups as `<id>-mouth` and `<id>-rest`.
+- Set `name` on a speaker to show a name badge on the panel.
 - Add `"actions": [{"id":"lift","word":1,"offset":-0.1}]` to a line to start the SVG animation with ID `lift` a tenth of a second before the second word. Omit `word` for line start. Give each action its own animation with a duration and no absolute end.
 - Preview and export write `timings.json` and `captions.srt`. The editable scene keeps automatic entries automatic. Use lesson lines instead of regular captions in the same scene. Keep lines ordered and separate. Limits are 160 lines, 48 words per line, and 1,600 words per scene.
 
@@ -176,7 +255,7 @@ The new command is `code-av`. The `vector-reel` CLI alias, original MCP tool nam
 
 ## Development
 
-Run `npm test` to check the codec profiles, the 48 kHz master, XML restrictions, filter rendering, the generator kit, contact sheets, cue captions, timeline validation, cross-session MCP editing, MP4 frame timing and browser audio playback. Use `node examples/blue-hour.js` or `node examples/dusk-harbor.js` to regenerate a large scene from its drawing code.
+Run `npm test` to check the codec profiles, the 48 kHz master, XML restrictions, filter rendering, lights and materials, repeatable exports, the generator kit, contact sheets, cue captions, timeline validation, cross-session MCP editing, MP4 frame timing and browser audio playback. Use `node examples/blue-hour.js` or `node examples/dusk-harbor.js` to regenerate a large scene from its drawing code.
 
 Keep this stdio server local. It validates a restricted SVG vocabulary and renders in isolated Chromium with network requests blocked. Use trusted inputs and updated media libraries. Inspect generated scenes before sharing them.
 

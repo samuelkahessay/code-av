@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MASTER_RATE } from './audio.js';
 import { esc, parseScene } from './scene.js';
 import { report, sources, spoken as measure } from './media.js';
+import { bind, surfaces } from './light.js';
 
 export { esc };
 
@@ -21,16 +22,19 @@ const fmt = (v) =>
       ? String(Math.round(v * 1000) / 1000)
       : String(v);
 
+const flat = (children) =>
+  [children]
+    .flat(Infinity)
+    .filter((c) => c != null && c !== false)
+    .join('');
+
 // Children are markup from el(). Pass text content through esc().
 export function el(tag, attrs = {}, ...children) {
   const head = Object.entries(attrs)
     .filter(([, v]) => v != null && v !== false)
     .map(([k, v]) => ' ' + k + '="' + esc(fmt(v)) + '"')
     .join('');
-  const body = children
-    .flat(Infinity)
-    .filter((c) => c != null && c !== false)
-    .join('');
+  const body = flat(children);
   return '<' + tag + head + (body ? '>' + body + '</' + tag + '>' : '/>');
 }
 
@@ -54,7 +58,8 @@ export function ease(name, segments = 1) {
     times = times.flatMap((t, i) => (i ? [times[i - 1] + (t - times[i - 1]) * 0.7, t] : [t]));
   return {
     calcMode: curve ? 'spline' : 'linear',
-    keyTimes: times.map(fmt).join(';'),
+    // Three decimals would move a cue by up to 45 ms in a 90 second track.
+    keyTimes: times.map((t) => String(+t.toFixed(6))).join(';'),
     keySplines:
       curve &&
       times
@@ -95,11 +100,16 @@ function timing(values, dur, { id, begin, repeat = 'indefinite', ease: name, key
 export const animate = (attr, values, dur, opts = {}) =>
   el('animate', { attributeName: attr, ...timing(values, dur, opts) });
 
+// Chromium turns the light off on art that sits at exactly 180 degrees, so a turn stops a hair short of it.
+const shy = (turn) => {
+  if (Array.isArray(turn)) return [shy(turn[0]), ...turn.slice(1)];
+  return Math.abs(turn % 360) === 180 ? turn - 0.05 * Math.sign(turn) : turn;
+};
 export const move = (type, values, dur, opts = {}) =>
   el('animateTransform', {
     attributeName: 'transform',
     type,
-    ...timing(values, dur, opts),
+    ...timing(type === 'rotate' && Array.isArray(values) ? values.map(shy) : values, dur, opts),
     additive: opts.additive && 'sum',
   });
 
@@ -243,7 +253,16 @@ export const looks = {
   },
 };
 
+// A layer at its own distance. The subject is at 1, scenery behind it is farther and what the lens looks past is nearer.
+// camera() moves far planes less and near planes more. blur is how far out of focus the plane is, in units.
+export const plane = (distance, body, { blur = 0 } = {}) => {
+  if (!(distance > 0)) throw Error('A plane needs a distance above 0.');
+  const markup = blur ? el('g', { filter: 'url(#veil-' + Math.round(blur * 10) + ')' }, body) : el('g', {}, body);
+  return { distance, toString: () => markup };
+};
+
 // Pans and zooms about the artboard centre. keyframes are [{ t, x, y, zoom }] from t 0, x and y the point in view.
+// body is markup, or a list that may hold planes.
 export function camera(
   body,
   keyframes,
@@ -254,32 +273,42 @@ export function camera(
   if (frames.length < 2 || frames[0].t !== 0 || !(dur > 0))
     throw Error('camera needs two or more keyframes from t 0.');
   const opts = { ease: name, keyTimes: frames.map((f) => f.t / dur), repeat, begin };
-  const [first] = frames;
-  return el(
-    'g',
-    { transform: 'translate(' + fmt([w / 2, h / 2]) + ')' },
-    el(
+  const view = (distance, content) => {
+    const seen = frames.map((f) => ({ x: w / 2 + (f.x - w / 2) / distance, y: h / 2 + (f.y - h / 2) / distance, zoom: 1 + (f.zoom - 1) / distance }));
+    const [first] = seen;
+    return el(
       'g',
-      { transform: 'scale(' + fmt(first.zoom) + ')' },
-      move(
-        'scale',
-        frames.map((f) => f.zoom),
-        dur,
-        opts,
-      ),
+      { transform: 'translate(' + fmt([w / 2, h / 2]) + ')' },
       el(
         'g',
-        { transform: 'translate(' + fmt([-first.x, -first.y]) + ')' },
+        { transform: 'scale(' + fmt(first.zoom) + ')' },
         move(
-          'translate',
-          frames.map((f) => [-f.x, -f.y]),
+          'scale',
+          seen.map((f) => f.zoom),
           dur,
           opts,
         ),
-        body,
+        el(
+          'g',
+          { transform: 'translate(' + fmt([-first.x, -first.y]) + ')' },
+          move(
+            'translate',
+            seen.map((f) => [-f.x, -f.y]),
+            dur,
+            opts,
+          ),
+          content,
+        ),
       ),
-    ),
-  );
+    );
+  };
+  const runs = [];
+  for (const part of [body].flat(Infinity)) {
+    const distance = part?.distance ?? 1;
+    if (runs.at(-1)?.distance === distance) runs.at(-1).content.push(part);
+    else runs.push({ distance, content: [part] });
+  }
+  return runs.map(({ distance, content }) => view(distance, content)).join('');
 }
 
 // Moves each layer by shift × depth over dur seconds. Depth 0 stays still.
@@ -306,12 +335,15 @@ export function parallax(layers, { shift: [dx, dy = 0], dur, ...opts }) {
   );
 }
 
-export function scene({ size: [w, h], defs, body, ...rest }) {
+// light names how materials in the artwork are lit, and lights adds named lights of your own.
+export function scene({ size: [w, h], defs, body, light, lights, ...rest }) {
+  const [art, own] = [body, defs].map((part) => bind(flat(part), light));
+  const written = [own, ...surfaces(art + own, lights)].join('');
   const svg = el(
     'svg',
     { xmlns: 'http://www.w3.org/2000/svg', viewBox: fmt([0, 0, w, h]) },
-    defs && el('defs', {}, defs),
-    body,
+    written && el('defs', {}, written),
+    art,
   );
   return { ...rest, svg };
 }
@@ -320,6 +352,11 @@ export function scene({ size: [w, h], defs, body, ...rest }) {
 // Runs say and ffmpeg in a temporary folder. File cues read the audio folder.
 export function spoken(audio) {
   return report(measure(decodeCues(audio)));
+}
+
+// Decodes cues once, so a caller can measure and place them. Returns the cue and its samples.
+export function measured(audio) {
+  return audio.length ? decodeCues(audio) : [];
 }
 
 function decodeCues(audio) {

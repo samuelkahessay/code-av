@@ -11,7 +11,10 @@ import { makeSvg } from './document.js';
 import { mix, wav, MASTER_RATE } from './audio.js';
 
 export async function browser() {
-  const args = { headless: true, chromiumSandbox: true, timeout: 15000 };
+  // Chromium paints a page in tiles and runs a filter again for every tile it crosses. One tile per frame avoids that.
+  // Partial raster paints over parts of an earlier frame, which ties a frame more closely to what the page showed before.
+  const paint = ['--default-tile-width=2048', '--default-tile-height=2048', '--disable-partial-raster'];
+  const args = { headless: true, chromiumSandbox: true, timeout: 15000, args: paint };
   const executable = process.env.CODE_AV_CHROMIUM || process.env.VECTOR_REEL_CHROMIUM;
   if (executable) args.executablePath = executable;
   try {
@@ -68,6 +71,14 @@ export async function canvas(engine, svg, w, h, interactive = false, policy = ''
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
+  // The clock of an SVG starts at the load event and runs until it is paused, for longer on a busy computer. Frames before
+  // that point are then drawn after a seek backwards and come out a shade different. Paused here, it never runs.
+  await page.addInitScript(() =>
+    addEventListener('DOMContentLoaded', () => {
+      const root = document.documentElement;
+      if (root.localName === 'svg' && !root.querySelector('script')) root.pauseAnimations();
+    }),
+  );
   await page.goto(url, { waitUntil: 'load', timeout: 10000 });
   const sizes = await page.evaluate(async () => {
     const root = document.documentElement;
@@ -97,15 +108,26 @@ function seekable(time) {
   return float[0];
 }
 
+// Shows one moment and waits until it is painted. The second callback runs after the paint that follows the first. A
+// capture that comes sooner races the page and sometimes gets edges that a repaint would change.
+const seek = (page, time) =>
+  page.evaluate(
+    (t) =>
+      new Promise((painted) => {
+        document.documentElement.setCurrentTime(t);
+        requestAnimationFrame(() => requestAnimationFrame(painted));
+      }),
+    seekable(time),
+  );
+
 export async function frame(page, time) {
-  await page.evaluate((t) => {
-    const svg = document.documentElement;
-    svg.pauseAnimations();
-    svg.setCurrentTime(t);
-    svg.getBoundingClientRect();
-  }, seekable(time));
+  await seek(page, time);
   return page.screenshot({ type: 'png', omitBackground: true, timeout: 12000 });
 }
+
+// An export draws frames on several pages at once. The number is fixed, because a page can draw a frame a shade
+// differently after other frames. Another number gives another MP4, though just as repeatable.
+const pagesPerMovie = 4;
 
 export const inlineBytes = 3e6;
 const gap = 6;
@@ -160,12 +182,7 @@ async function sheet(engine, page, art, times) {
   const captured = new Map();
   for (const t of times) {
     if (captured.has(t)) continue;
-    await page.evaluate((t) => {
-      const svg = document.documentElement;
-      svg.pauseAnimations();
-      svg.setCurrentTime(t);
-      svg.getBoundingClientRect();
-    }, seekable(t));
+    await seek(page, t);
     const { data } = await session.send('Page.captureScreenshot', {
       format: 'png',
       clip: { x: 0, y: 0, width: art.w, height: art.h, scale: w / art.w },
@@ -197,12 +214,17 @@ async function sheet(engine, page, art, times) {
   }
 }
 
-async function movie(page, scene, files, progress, copy) {
+async function movie(pages, scene, files, progress, copy) {
   // Capture each exact SVG time. Chromium's fast PNG setting avoids a second costly deflate pass.
-  const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setDefaultBackgroundColorOverride', {
-    color: { r: 0, g: 0, b: 0, a: 1 },
-  });
+  const sessions = await Promise.all(pages.map((page) => page.context().newCDPSession(page)));
+  for (const session of sessions)
+    await session.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 1 } });
+  const shoot = async (i) => {
+    const at = i % pages.length;
+    await seek(pages[at], i / scene.fps);
+    const { data } = await sessions[at].send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true });
+    return Buffer.from(data, 'base64');
+  };
   const args = [
     '-y',
     '-v',
@@ -288,15 +310,19 @@ async function movie(page, scene, files, progress, copy) {
     });
   child.stdio[3]?.end(copy);
   const count = Math.ceil(scene.duration * scene.fps - 1e-8);
+  // Every page works on its own next frame while the frames are written in order.
+  const next = [];
+  const start = (i) => {
+    if (i >= count) return;
+    next[i % pages.length] = shoot(i);
+    next[i % pages.length].catch(() => {});
+  };
   try {
+    pages.forEach((_, i) => start(i));
     for (let i = 0; i < count; i++) {
       if (pipeError || child.exitCode !== null) throw Error(stderr || 'FFmpeg stopped early.');
-      await page.evaluate((t) => document.documentElement.setCurrentTime(t), seekable(i / scene.fps));
-      const { data } = await session.send('Page.captureScreenshot', {
-        format: 'png',
-        optimizeForSpeed: true,
-      });
-      const png = Buffer.from(data, 'base64');
+      const png = await next[i % pages.length];
+      start(i + pages.length);
       if (!child.stdin.write(png)) await once(child.stdin, 'drain');
       if (progress && i % scene.fps === 0) await progress(i, count);
     }
@@ -377,16 +403,20 @@ export async function render(input, { mode = 'export', time = 0, frames, times, 
       }));
       writeFileSync(files.timings, JSON.stringify(timings, null, 2) + '\n');
     }
-    const { page, sizes, errors } = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
-    if (sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
-      throw Error('Caption too long to read. Split the line into shorter timed cues.');
-    await page.evaluate(
-      (sizes) =>
-        document
-          .querySelectorAll('[data-caption-width]')
-          .forEach((el, i) => el.setAttribute('font-size', sizes[i])),
-      sizes,
-    );
+    const stage = async () => {
+      const made = await canvas(engine, makeSvg(shown, null, false), art.w, art.h);
+      if (made.sizes.some((n) => n < Math.min(art.w * 0.033, art.h * 0.034)))
+        throw Error('Caption too long to read. Split the line into shorter timed cues.');
+      await made.page.evaluate(
+        (sizes) =>
+          document
+            .querySelectorAll('[data-caption-width]')
+            .forEach((el, i) => el.setAttribute('font-size', sizes[i])),
+        made.sizes,
+      );
+      return made;
+    };
+    const { page, sizes, errors } = await stage();
     let index = 0;
     const svg = makeSvg(shown, track).replace(
       /(data-caption-width="[^"]+"[^>]*font-size=")[^"]+"/g,
@@ -409,7 +439,9 @@ export async function render(input, { mode = 'export', time = 0, frames, times, 
     }
     if (mode === 'export' && scene.duration) {
       files.mp4 = join(dir, 'movie.mp4');
-      await movie(page, scene, files, progress, tracks[0]?.copy);
+      const others = await Promise.all(Array.from({ length: pagesPerMovie - 1 }, stage));
+      await movie([page, ...others.map((made) => made.page)], scene, files, progress, tracks[0]?.copy);
+      errors.push(...others.flatMap((made) => made.errors));
     }
     if (errors.length) throw Error(errors.join('; ').slice(0, 800));
     return { ...summary, id: basename(dir), mode, time, files, sheetTimes, spoken: report(spoken) };

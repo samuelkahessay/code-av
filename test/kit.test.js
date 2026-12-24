@@ -181,3 +181,10 @@ test('examples/dusk-harbor.json is what its generator writes', () => {
   assert.equal(readFileSync(out, 'utf8'), readFileSync('examples/dusk-harbor.json', 'utf8'));
   assert.equal(check(JSON.parse(readFileSync(out, 'utf8'))).scene.duration, 8);
 });
+
+test('a cue late in a long track keeps its frame', () => {
+  const at = 73.21;
+  const moved = animate('x', [0, 0, 9], 90, { keyTimes: [0, at / 90, 1], repeat: 'freeze' });
+  const [, middle] = moved.match(/keyTimes="([^"]+)"/)[1].split(';').map(Number);
+  assert.ok(Math.abs(middle * 90 - at) < 0.001);
+});
