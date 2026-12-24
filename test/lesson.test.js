@@ -297,3 +297,40 @@ test('a hidden panel keeps lesson validation and skips only the panel fit', asyn
   const { files } = await render(hidden(narrow), { mode: 'preview' });
   assert.match(readFileSync(files.srt, 'utf8'), /Two words/);
 });
+
+test('a name badge names the speaker, and a taught word shares its colour with its meaning', async () => {
+  const line = {
+    start: 0, end: 2, times: [0, 1], translation: 'My friend, hello!',
+    words: [{ text: 'Ami', gloss: 'my friend', color: '#cc3300' }, { text: 'bonjour' }],
+  };
+  const input = (patch = {}, style = {}) =>
+    source({ speakers: [{ name: 'Inès & Co', y: 200, accent: '#226655', ...style }], lines: [{ ...line, ...patch }] });
+  const { files } = await render(input(), { mode: 'preview' });
+  const engine = await browser();
+  try {
+    const { page } = await canvas(engine, readFileSync(files.svg, 'utf8'), 400, 500, true);
+    const seen = await page.evaluate(() => {
+      document.documentElement.pauseAnimations();
+      document.documentElement.setCurrentTime(1.5);
+      const texts = [...document.querySelectorAll('text')];
+      const find = (t) => texts.find((x) => x.textContent === t);
+      const badge = find('Inès & Co');
+      const chip = badge.previousElementSibling.getBoundingClientRect(),
+        name = badge.getBoundingClientRect();
+      const meaning = find('My friend, hello!');
+      return {
+        inside: name.left >= chip.left && name.right <= chip.right && name.top >= chip.top - 2 && name.bottom <= chip.bottom + 2,
+        onScreen: chip.top >= 0,
+        painted: [...meaning.querySelectorAll('tspan')].map((t) => [t.textContent.trim(), getComputedStyle(t).fill]),
+        word: getComputedStyle(find('Ami')).fill,
+      };
+    });
+    assert.deepEqual(seen, {
+      inside: true, onScreen: true, painted: [['My', 'rgb(204, 51, 0)'], ['friend,', 'rgb(204, 51, 0)']], word: 'rgb(204, 51, 0)',
+    });
+  } finally {
+    await engine.close();
+  }
+  assert.throws(() => parseScene(input({ words: [{ text: 'Ami', gloss: 'enemy' }, { text: 'bonjour' }] })), /gloss is not in the translation: enemy/);
+  await assert.rejects(render(input({}, { y: 2 }), { mode: 'preview' }), /does not fit/);
+});

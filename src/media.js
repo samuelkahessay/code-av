@@ -75,10 +75,12 @@ function source(cue, dir, i, installed, file) {
       'wav,aiff,flac,mp3,mov,ogg',
       '-i',
       'pipe:0',
-      '-ss',
-      String(cue.offset || 0),
-      '-t',
-      String(cue.duration ?? 91),
+      // Trim before atempo, because -t would count stretched seconds. atempo keeps the pitch but drops its last
+      // window, so pad the clip and trim the pad.
+      ...(cue.speed
+        ? ['-af', `atrim=${cue.offset || 0}:${(cue.offset || 0) + (cue.duration ?? 91)},asetpts=PTS-STARTPTS,apad=pad_dur=0.2,atempo=${cue.speed}` +
+            (cue.duration ? `,atrim=0:${cue.duration / cue.speed}` : '')]
+        : ['-ss', String(cue.offset || 0), '-t', String(cue.duration ?? 91)]),
       '-map',
       '0:a:0',
       '-ac',

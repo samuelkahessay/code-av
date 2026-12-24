@@ -61,6 +61,7 @@ const schema = z.strictObject({
           file: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,124}\.(wav|mp3|m4a|flac|aiff?|ogg)$/i),
           offset: sec.default(0),
           duration: span.optional(),
+          speed: z.number().min(0.5).max(1.5).optional(),
           caption: caption(line),
         }),
       ]),
@@ -288,11 +289,11 @@ export function parseScene(raw) {
     const [a, ...more] = scene.audio;
     if (more.length || a?.type !== 'file' || !/\.m4a$/i.test(a.file))
       throw Error('mp4Audio copy takes exactly one file cue with an .m4a recording.');
-    if (a.volume !== 1 || a.at || a.offset || a.duration)
-      throw Error('mp4Audio copy plays the whole recording: set volume 1, at 0, offset 0 and no duration.');
+    if (a.volume !== 1 || a.at || a.offset || a.duration || a.speed)
+      throw Error('mp4Audio copy plays the whole recording: set volume 1, at 0, offset 0 and no duration or speed.');
   }
   for (const a of scene.audio)
-    if (a.at >= scene.duration || a.at + (a.duration ?? 0) > scene.duration + 1e-6)
+    if (a.at >= scene.duration || a.at + (a.duration ?? 0) / (a.speed ?? 1) > scene.duration + 1e-6)
       throw Error('Audio cue is outside duration at ' + a.at + 's.');
   return { scene, art };
 }

@@ -19,6 +19,8 @@ const speaker = z.strictObject({
   size: coord.min(1).optional(),
   tail: z.union([z.tuple([coord, coord]), id]).optional(),
   mouth: id.optional(),
+  rest: id.optional(),
+  name: label.max(24).optional(),
   accent: color.default('#cf4169'),
   ink: color.default('#28231f'),
   border: color.default('#dfd6c3'),
@@ -29,6 +31,7 @@ const word = z.strictObject({
   text: label,
   reading: label.optional(),
   color: color.optional(),
+  gloss: label.optional(),
   breakBefore: z.boolean().optional(),
 });
 export const lessonSchema = z.strictObject({
@@ -66,6 +69,16 @@ function tokens(line) {
   return line.words ?? line.text.split(/\s+/u).map((text) => ({ text }));
 }
 
+const plain = (text) => text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+// The run of translation words that a taught word means, as [from, to), or null.
+function glossed(translation, gloss) {
+  const all = (translation ?? '').split(/\s+/u).map(plain),
+    want = gloss.split(/\s+/u).map(plain);
+  const from = all.findIndex((_, i) => want.every((w, j) => all[i + j] === w));
+  return from < 0 ? null : [from, from + want.length];
+}
+
 function voice(scene, line) {
   if (line.cue != null) return line.cue;
   const indices = scene.audio.flatMap((a, i) => (['speech', 'file'].includes(a.type) ? [i] : []));
@@ -87,6 +100,7 @@ export function checkLesson(scene, art) {
     if (!style) fail('unknown speaker.');
     if (!!line.text === !!line.words) fail('provide either text or words.');
     const words = tokens(line);
+    for (const w of words) if (w.gloss && !glossed(line.translation, w.gloss)) fail('gloss is not in the translation: ' + w.gloss);
     if (words.length > 48 || (count += words.length) > 1600)
       fail('limit 48 words per line and 1600 per scene.');
     const cue = voice(scene, line);
@@ -124,6 +138,8 @@ export function checkLesson(scene, art) {
     const group = art.groups.get(s.mouth);
     if (s.mouth && (!group?.hidden || group.transformed))
       throw Error('Use a hidden, untransformed <g display="none"> for mouth #' + s.mouth);
+    if (s.rest && (!s.mouth || !art.groups.has(s.rest) || art.groups.get(s.rest).hidden))
+      throw Error('Use a visible <g> and a mouth for resting mouth #' + s.rest);
     if (typeof s.tail === 'string' && !art.groups.has(s.tail))
       throw Error('Missing lesson tail group #' + s.tail);
     if (Array.isArray(s.tail) && (s.tail[0] > art.w || s.tail[1] > art.h))
@@ -219,6 +235,7 @@ const family = 'Arial, PingFang SC, Heiti SC, Noto Sans Ethiopic, sans-serif';
 async function measure(page, lines) {
   const content = new Set(['i i', 'ii']);
   for (const line of lines) {
+    if (line.style.name) content.add(line.style.name);
     for (const w of line.words) {
       content.add(w.text);
       if (w.reading) content.add(w.reading);
@@ -290,8 +307,13 @@ function layout(line, { w, h }, widths) {
     until: line.times[i + 1] ?? line.end,
     width: Math.max(widths.get(word.text), word.reading ? widths.get(word.reading) * 0.54 : 0),
   }));
+  const taught = line.words.flatMap((w) => (w.gloss && w.color ? [[...glossed(line.translation, w.gloss), w.color]] : []));
   const translation =
-    line.translation?.split(/\s+/u).map((text) => ({ text, width: widths.get(text) * 0.6 })) ?? [];
+    line.translation?.split(/\s+/u).map((text, i) => ({
+      text,
+      width: widths.get(text) * 0.6,
+      color: taught.find(([from, to]) => i >= from && i < to)?.[2],
+    })) ?? [];
   const reading = words.some((word) => word.reading);
   const pad = s.tail ? 0.48 : 0.85;
   const size = Math.min(
@@ -301,11 +323,13 @@ function layout(line, { w, h }, widths) {
   const limit = available / size - 2 * pad;
   const rows = wrap(words, limit, gap),
     sub = wrap(translation, limit, space * 0.6);
-  const width = Math.max(s.tail ? 2 : 0, Math.max(...rows.concat(sub).map((r) => r.width)) + 2 * pad);
+  const badge = s.name ? widths.get(s.name) * 0.5 + 0.7 : 0;
+  const width = Math.max(s.tail ? 2 : 0, badge && badge + 0.8, Math.max(...rows.concat(sub).map((r) => r.width)) + 2 * pad);
   const step = reading ? 1.83 : 1.2;
   const height = rows.length * step + sub.length * 0.78 + (s.tail ? 0.92 : 1.13);
   const y = s.y ?? Math.max(0.05 * h, 0.91 * h - height * size);
   if (
+    (badge && y < 0.4 * size) ||
     size < desired * 0.65 ||
     width * size > available + 1e-6 ||
     y + height * size > h ||
@@ -315,14 +339,14 @@ function layout(line, { w, h }, widths) {
     throw Error(
       'Lesson at ' + line.start + 's does not fit. Split the line or adjust the speaker position or width.',
     );
-  return { x: x - width * size * align, y, width, height, size, rows, sub, step, gap };
+  return { x: x - width * size * align, y, width, height, size, rows, sub, step, gap, badge };
 }
 
 const round = (n) => +n.toFixed(6);
 const time = (n) => n.toFixed(6) + 's';
 
 function panel(line, box, escape, path) {
-  const { x, y, width, height, size, rows, sub, step, gap } = box;
+  const { x, y, width, height, size, rows, sub, step, gap, badge } = box;
   const { style: s, start, end } = line;
   const fade = Math.min(0.065, (end - start) / 3);
   const parts = [
@@ -355,6 +379,11 @@ function panel(line, box, escape, path) {
     `<rect width="${width}" height="${height}" rx="0.68" fill="#fffefb" ${outline}/>`,
     tail(''),
   );
+  if (badge)
+    parts.push(
+      `<rect x="0.4" y="-0.4" width="${round(badge)}" height="0.8" rx="0.4" fill="${s.accent}"/>`,
+      `<text x="${round(0.4 + badge / 2)}" y="0.18" font-size="0.5" fill="#fffefb">${escape(s.name)}</text>`,
+    );
   for (const [i, row] of rows.entries()) {
     let left = (width - row.width) / 2;
     const baseline = (i + 1) * step + (s.tail ? 0.14 : 0.32);
@@ -376,19 +405,29 @@ function panel(line, box, escape, path) {
   for (const [i, row] of sub.entries()) {
     const cy = rows.length * step + (s.tail ? 1 : 1.18) + i * 0.78;
     parts.push(
-      `<text x="${width / 2}" y="${cy}" font-size="0.6" fill="#464244">${escape(row.items.map((w) => w.text).join(' '))}</text>`,
+      `<text x="${width / 2}" y="${cy}" font-size="0.6" fill="#464244">${row.items
+        .map((w, j) => (j ? ' ' : '') + (w.color ? `<tspan fill="${w.color}">${escape(w.text)}</tspan>` : escape(w.text)))
+        .join('')}</text>`,
     );
   }
   return parts.join('') + '</g></g>';
 }
 
 function speaking({ start, end: stop, voiceEnd, style }, track) {
-  const end = voiceEnd ?? stop;
-  const keys = mouthKeys(start, end, track);
-  const values = keys.map(([, v]) => round(0.65 + 0.45 * v) + ' ' + round(0.04 + v)).join(';');
+  let keys = mouthKeys(start, voiceEnd ?? stop, track);
+  // Hand the face back to its expression once the voice stops, even while the caption stays up.
+  if (track && style.rest) keys = keys.slice(0, keys.findLastIndex(([, v]) => v > 0) + 2);
+  const end = keys.at(-1)[0];
+  // Nothing else draws the lips while a resting mouth is hidden, so a closed mouth stays a visible line.
+  const shut = style.rest ? 0.18 : 0.04;
+  const values = keys.map(([, v]) => round(0.65 + 0.45 * v) + ' ' + round(shut + (1.04 - shut) * v)).join(';');
   const times = keys.map(([t]) => round((t - start) / (end - start))).join(';');
   const target = `href="#${style.mouth}" begin="${time(start)}" dur="${time(end - start)}"`;
+  const rest = style.rest
+    ? `<set href="#${style.rest}" begin="${time(start)}" dur="${time(end - start)}" attributeName="display" to="none"/>`
+    : '';
   return (
+    rest +
     `<set ${target} attributeName="display" to="inline"/>` +
     `<animateTransform ${target} attributeName="transform" type="scale" values="${values}" keyTimes="${times}"/>`
   );
