@@ -152,12 +152,13 @@ save('pot.json', scene({
 
 ## Choose a style
 
-A style is a preset that decides how a generated scene is drawn. `toy` is the default, with soft clay-like forms. `gondar` draws after Ethiopian painting. The poses, timing, voices and captions stay the same in every style.
+A style is a preset that decides how a generated scene is drawn. `toy` is the default, with soft clay-like forms. `gondar` draws after Ethiopian painting. `ligne` draws in the clear line of Franco-Belgian comic albums. The poses, timing, voices and captions stay the same in every style.
 
-[The Third Cup](examples/third-cup.js) is a 13-second coffee story that either style can draw. Its speech cues use two macOS voices, Samantha and Daniel. Pass other names to `build({ voices })`.
+[The Third Cup](examples/third-cup.js) is a 13-second coffee story that any style can draw. Its speech cues use two macOS voices, Samantha and Daniel. Pass other names to `build({ voices })`.
 
 ```sh
 node examples/third-cup.js third-cup.json gondar
+node examples/third-cup.js third-cup-ligne.json ligne
 node examples/third-cup.js third-cup-toy.json toy
 node src/cli.js render third-cup.json 5
 ```
@@ -165,14 +166,17 @@ node src/cli.js render third-cup.json 5
 - **Turn it on.** Add `style: 'gondar'` to `story` or `scene`. Remove it, or name `toy`, to turn the style off. A single shot can name its own style.
 - **Turn it on without an edit.** Set `CODE_AV_STYLE=gondar` when you run a generator. It applies wherever the script names no style.
 - **Figures outside a shot.** Write `body: () => [person(...)]` in `scene`, and use a function in the same way for `defs` and for `over` in `story`. The figures are then drawn after the style is known. A shot's `draw` is already a function.
-- **Frame.** `gondar` puts a painted border around a story. `frame: false` leaves it off. The border follows the story, also where a shot names another style. On a 720 by 1280 picture it covers 65 units at the top and bottom and 25 at each side. Keep captions inside it.
-- **What a style changes.** It draws `person`, `puppet` and `face`, everything filled with `lit`, `dyed`, `soft` or `fade`, and the final colour grade. Plain shapes and flat fills of your own keep their drawn colours, apart from the grade. `gondar` draws no `cast` shadows. IDs with two dots, and IDs that fit a generated name such as `soft-aabbcc`, belong to the generator. A saved scene JSON holds finished artwork, so rerun its generator to change the style.
-- **Animals and objects.** `gondar` gives people the nose of the paintings and leaves other faces to their own art. Add `nose: true` to a puppet's `face` to draw it there too.
-- **Ornament.** [`src/styles/gondar.js`](src/styles/gondar.js) exports `harag` (a climbing vine), `chevrons`, `frame` and the `pigments` palette. Place the ornament inside a `scene` or `story`, which writes the clip shapes it refers to. In a plain SVG file those references are missing and validation fails.
+- **Frame.** `gondar` puts a painted border around a story, and `ligne` a paper margin with an ink rule. `frame: false` leaves it off. The border follows the story, also where a shot names another style. On a 720 by 1280 picture the `gondar` border covers 65 units at the top and bottom and 25 at each side, and the `ligne` margin 24 on every side. Keep captions inside it.
+- **Speaker panels.** `gondar` and `ligne` give a story's speakers their own `accent`, `ink` and `border` colours, taken from the style of the shot. Colours you set in `speakers` win.
+- **What a style changes.** It draws `person`, `puppet` and `face`, everything filled with `lit`, `dyed`, `soft` or `fade`, and the final colour grade. Plain shapes and flat fills of your own keep their drawn colours, apart from the grade. `gondar` draws no `cast` shadows, and `ligne` draws them with a clear edge. IDs with two dots, and IDs that fit a generated name such as `soft-aabbcc`, belong to the generator. A saved scene JSON holds finished artwork, so rerun its generator to change the style.
+- **Animals and objects.** `gondar` and `ligne` give people a drawn nose and leave other faces to their own art. Add `nose: true` to a puppet's `face` to draw it there too.
+- **Ornament.** [`src/styles/gondar.js`](src/styles/gondar.js) exports `harag` (a climbing vine), `chevrons`, `frame` and the `pigments` palette. [`src/styles/ligne.js`](src/styles/ligne.js) exports `frame` and the `palette` of flat album inks. Place the ornament inside a `scene` or `story`, which writes the clip shapes it refers to. In a plain SVG file those references are missing and validation fails.
 
 `gondar` takes these features from church murals at Gondar and Lake Tana, from icons and from later canvases: one line from brow to nostril, large almond eyes under a heavy lid, warm red shading along the edge of a face, rows of parallel folds, patterned hems and flat mineral colours inside a dark outline. For animation it has a speaking mouth that opens wide and keeps the mood, brows and lids that move further, and a ground texture that holds still. Halos, crosses and angels belong to worship, so the preset has none.
 
-To add a style, write a module with any of the parts described in [`src/style.js`](src/style.js) and register it there. Parts that you leave out are drawn as in `toy`.
+`ligne` takes these features from the albums: one even line of dark ink round every form, flat clean colour inside it, shadow as one hard-edged step of a cooler tone, a small sharp highlight on glaze and metal, few folds in cloth and white paper round the panel. For animation it has oval eyes with a coloured iris so a look reads at video size, a lid that closes as one clean line, and a speaking mouth that keeps the mood.
+
+To add a style, write a module in [`src/styles/`](src/styles/) with any of the parts described in [`src/style.js`](src/style.js) and register it there. Helpers that more than one style uses, such as the ink contour and the speaking mouth, are in [`src/styles/shared.js`](src/styles/shared.js). Parts that you leave out are drawn as in `toy`.
 
 ## Reuse a character in different poses
 

@@ -22,6 +22,8 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const size = [320, 180];
 const named = Object.keys(styles);
+// The styles that draw their own face and mouth.
+const drawnFaces = named.filter((style) => styles[style].figure?.face);
 const check = (made) => parseScene(JSON.stringify(made));
 const ids = (svg) => Array.from(svg.matchAll(/ id="([^"]+)"/g), (m) => m[1]);
 const complete = (svg) => {
@@ -36,7 +38,7 @@ const ada = (id, { more, ...options } = {}) => person(id, { ...look, ...more }, 
 const film = (style, more = {}) => story({ size, ...(style && { style }), shots: [1, 2].map((n) => ({ hold: 1, draw: (s) => ({ body: [ada(s.id('ada')), soft(9, 9, 9, 9, '#203040')], audio: [{ type: 'tone', at: s.start, hz: 200 * n, duration: 0.2 }], camera: [{ t: s.start }, { t: s.end, zoom: 1.2 }] }) })), ...more });
 
 test('an unknown style is refused and names the ones there are', () => {
-  for (const make of [() => film('cubism'), () => scene({ size, body: '', style: 'cubism' }), () => within('constructor', () => '')]) assert.throws(make, /Unknown style (cubism|constructor)\. Use toy, gondar/);
+  for (const make of [() => film('cubism'), () => scene({ size, body: '', style: 'cubism' }), () => within('constructor', () => '')]) assert.throws(make, /Unknown style (cubism|constructor)\. Use toy, gondar, ligne$/);
 });
 
 test('a style ends with the drawing it was asked for, also after an error', () => {
@@ -142,7 +144,7 @@ test('art that is lit before the scene exists still takes the style of the scene
   for (const style of named) {
     const made = refs(style, lamp);
     for (const other of named) assert.deepEqual(refs(style, within(other, lamp)), made, 'prepared in ' + other + ', drawn in ' + style);
-    assert.ok(made.length > 5 && made.every((ref) => ref.endsWith('..gondar') === (style === 'gondar')));
+    assert.ok(made.length > 5 && made.every((ref) => ref.endsWith('..' + style) === (style !== 'toy')));
   }
 });
 
@@ -184,14 +186,31 @@ test('a person who can be drawn in one style can be drawn in all of them', () =>
     for (const style of named) check(scene({ size, style, duration: 2, body: () => person('ada', { ...plain, ...more }, { at: [160, 170], span: [0, 2], keys: [{}] }) }));
 });
 
-test('a painted speaker keeps the mood in the open mouth', () => {
+test('a drawn speaker keeps the mood in the open mouth', () => {
   // The height of the corners against the middle of the opening: above it is a smile, below it a frown.
-  const smile = (mood) => {
-    const made = scene({ size, style: 'gondar', body: () => ada('ada', { keys: [{ mood }] }) });
+  const smile = (style, mood) => {
+    const made = scene({ size, style, body: () => ada('ada', { keys: [{ mood }] }) });
     const [corner, , top] = made.svg.match(/id="ada-talk" d="([^"]+)"/)[1].match(/-?[\d.]+/g).map(Number).slice(1);
     return top - corner;
   };
-  for (const mood of ['worried', 'sad', 'angry', 'shock']) assert.ok(smile(mood) < smile('happy') - 5, mood + ' ' + smile(mood) + ' against ' + smile('happy'));
+  assert.deepEqual(drawnFaces, ['gondar', 'ligne']);
+  for (const style of drawnFaces)
+    for (const mood of ['worried', 'sad', 'angry', 'shock']) assert.ok(smile(style, mood) < smile(style, 'happy') - 5, style + ' ' + mood + ' ' + smile(style, mood) + ' against ' + smile(style, 'happy'));
+});
+
+test("speakers take the panel colours of their shot's style, and their own colours win", () => {
+  const turn = (who) => ({ who, text: 'Hello there', seconds: 1 });
+  const made = (style, shots) => story({ size, style, speakers: { ann: { y: 120 }, bob: { accent: '#00aa55', y: 120 } }, shots: shots.map((own) => ({ ...own, turns: [turn('ann'), turn('bob')], draw: () => ({ body: '' }) })) });
+  const colours = ({ lesson }) => lesson.speakers.map(({ accent, ink, border, y }) => ({ accent, ink, border, y }));
+  const { panel } = styles.ligne;
+  assert.deepEqual(panel, { accent: '#c9382e', ink: '#14171f', border: '#14171f' });
+  assert.deepEqual(colours(made('ligne', [{}, { style: 'toy' }])), [
+    { ...panel, y: 120 },
+    { ...panel, accent: '#00aa55', y: 120 },
+    { accent: undefined, ink: undefined, border: undefined, y: 120 },
+    { accent: '#00aa55', ink: undefined, border: undefined, y: 120 },
+  ]);
+  assert.deepEqual(colours(made('toy', [{ style: 'gondar' }])).map((s) => s.ink), [styles.gondar.panel.ink, styles.gondar.panel.ink]);
 });
 
 test('ornament fits a flat or a tall box in any style, and can repeat', () => {
@@ -212,42 +231,50 @@ const pixels = async (made, time) => {
   return execFileSync('ffmpeg', ['-v', 'error', '-i', files.png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 26 });
 };
 const count = (rgb, wanted) => { let n = 0; for (let i = 0; i < rgb.length; i += 3) if (wanted(rgb[i], rgb[i + 1], rgb[i + 2])) n++; return n; };
-test('Chromium draws the painted face, moves its lids and lips, and repeats a frame exactly', async () => {
-  const from = (before, after) => scene({ size, style: 'gondar', duration: 2, body: () => [el('rect', { width: 320, height: 180, fill: '#d6a540' }), ada('ada', { scale: 0.7, at: [160, 330], keys: [{ mood: before }, { t: 0.4, dur: 0.3, mood: after }] })] });
-  const [drowsy, startled] = [from('worried', 'sleepy'), from('neutral', 'shock')];
-  const [open, again, closed, quiet, gasp] = await Promise.all([pixels(drowsy, 0.2), pixels(drowsy, 0.2), pixels(drowsy, 1), pixels(startled, 0.2), pixels(startled, 1)]);
-  assert.ok(open.equals(again), 'the same moment gives the same picture');
-  const [wide, low] = [open, closed].map((rgb) => count(rgb, (r, g, b) => r > 215 && g > 200 && b > 170));
-  assert.ok(wide > 150 && low < wide / 2, 'white of the eye ' + wide + ' then ' + low);
-  const [shut, agape] = [quiet, gasp].map((rgb) => count(rgb, (r, g) => r > 45 && r < 90 && g < 26));
-  assert.ok(agape > shut + 150, 'inside of the mouth ' + shut + ' then ' + agape);
+test('Chromium draws each drawn face, moves its lids and lips, and repeats a frame exactly', async () => {
+  for (const style of drawnFaces) {
+    const from = (before, after) => scene({ size, style, duration: 2, body: () => [el('rect', { width: 320, height: 180, fill: '#d6a540' }), ada('ada', { scale: 0.7, at: [160, 330], keys: [{ mood: before }, { t: 0.4, dur: 0.3, mood: after }] })] });
+    const [drowsy, startled] = [from('worried', 'sleepy'), from('neutral', 'shock')];
+    const [open, again, closed, quiet, gasp] = await Promise.all([pixels(drowsy, 0.2), pixels(drowsy, 0.2), pixels(drowsy, 1), pixels(startled, 0.2), pixels(startled, 1)]);
+    assert.ok(open.equals(again), style + ': the same moment gives the same picture');
+    const [wide, low] = [open, closed].map((rgb) => count(rgb, (r, g, b) => r > 215 && g > 200 && b > 170));
+    assert.ok(wide > 150 && low < wide / 2, style + ': white of the eye ' + wide + ' then ' + low);
+    const [shut, agape] = [quiet, gasp].map((rgb) => count(rgb, (r, g) => r > 45 && r < 90 && g < 26));
+    assert.ok(agape > shut + 150, style + ': inside of the mouth ' + shut + ' then ' + agape);
+  }
 });
 
-test('every material is painted, not only accepted, and has a dark contour', async () => {
+test('every material is painted, not only accepted, has a dark contour and differs in every style', async () => {
   const names = Object.keys(materials);
   const swatches = (style) => scene({ size: [names.length * 60, 80], style, body: [el('rect', { width: names.length * 60, height: 80, fill: '#d6a540' }), names.map((name, i) => el('circle', { cx: i * 60 + 30, cy: 40, r: 20, fill: '#b08060', filter: lit(name) }))] });
-  const [toy, painted] = await Promise.all(['toy', 'gondar'].map((style) => pixels(swatches(style), 0)));
+  const shots = Object.fromEntries(await Promise.all(named.map(async (style) => [style, await pixels(swatches(style), 0)])));
   const wide = names.length * 60;
-  const scale = Math.sqrt(toy.length / 3 / wide / 80);
+  const scale = Math.sqrt(shots.toy.length / 3 / wide / 80);
   // The mean change over the middle of the ball, and the darkest point along a line across its left edge.
   const rgbAt = (rgb, i, x) => { const at = (Math.round(40 * scale) * Math.round(wide * scale) + Math.round((i * 60 + x) * scale)) * 3; return [...rgb.subarray(at, at + 3)]; };
   const tone = (...place) => rgbAt(...place).reduce((a, b) => a + b);
-  names.forEach((name, i) => {
-    const change = Array.from({ length: 30 }, (_, x) => Math.abs(tone(toy, i, x + 15) - tone(painted, i, x + 15))).reduce((a, b) => a + b) / 30;
-    const middle = tone(painted, i, 30);
-    const [red, green, blue] = rgbAt(painted, i, 30);
-    assert.ok(middle > 200 && red > green + 15 && green > blue + 10, name + ' loses its colour: ' + [red, green, blue]);
-    const [soft, dark] = [toy, painted].map((rgb) => Math.min(...Array.from({ length: 8 }, (_, x) => tone(rgb, i, x + 5))));
-    assert.ok(change > 8, name + ' looks the same in both styles: ' + change);
-    assert.ok(dark < 100 && soft > dark + 60, name + ' has no contour: ' + dark + ' against ' + soft);
-  });
+  const edge = (rgb, i) => Math.min(...Array.from({ length: 8 }, (_, x) => tone(rgb, i, x + 5)));
+  for (const style of named.filter((s) => s !== 'toy')) {
+    const painted = shots[style];
+    names.forEach((name, i) => {
+      const middle = tone(painted, i, 30);
+      const [red, green, blue] = rgbAt(painted, i, 30);
+      assert.ok(middle > 200 && red > green + 15 && green > blue + 10, style + ' ' + name + ' loses its colour: ' + [red, green, blue]);
+      for (const other of named.filter((s) => s !== style)) {
+        const change = Array.from({ length: 30 }, (_, x) => Math.abs(tone(shots[other], i, x + 15) - tone(painted, i, x + 15))).reduce((a, b) => a + b) / 30;
+        assert.ok(change > 8, name + ' looks the same in ' + style + ' and ' + other + ': ' + change);
+      }
+      const [soft, dark] = [edge(shots.toy, i), edge(painted, i)];
+      assert.ok(dark < 100 && soft > dark + 60, style + ' ' + name + ' has no contour: ' + dark + ' against ' + soft);
+    });
+  }
 });
 
 // Draws a grid of faces and measures each eye: how much iris and pupil shows, in square units, how far both are to the
 // side of the middle of the eye, and how low they are on the page.
-const watch = async (rows, time) => {
+const watch = async (style, rows, time) => {
   const [w, h, columns] = [150, 100, rows[0].length];
-  const made = scene({ size: [columns * w, rows.length * h], style: 'gondar', duration: 2, body: () => [el('rect', { width: columns * w, height: rows.length * h, fill: '#8a5636' }), rows.map((row, r) => row.map((keys, c) => el('g', { transform: 'translate(' + (c + 0.5) * w + ' ' + (r + 0.5) * h + ')' }, face('f' + r + '-' + c, { keys, span: [0, 2], lid: '#8a5636', iris: '#00c040' }))))] });
+  const made = scene({ size: [columns * w, rows.length * h], style, duration: 2, body: () => [el('rect', { width: columns * w, height: rows.length * h, fill: '#8a5636' }), rows.map((row, r) => row.map((keys, c) => el('g', { transform: 'translate(' + (c + 0.5) * w + ' ' + (r + 0.5) * h + ')' }, face('f' + r + '-' + c, { keys, span: [0, 2], lid: '#8a5636', iris: '#00c040' }))))] });
   const rgb = await pixels(made, time);
   const wide = Math.round(Math.sqrt((rgb.length / 3) * ((columns * w) / (rows.length * h)))),
     unit = (columns * w) / wide;
@@ -268,11 +295,14 @@ const watch = async (rows, time) => {
 const awake = Object.keys(moods).filter((mood) => !moods[mood].shut);
 test('each eye shows its iris and pupil in every mood, wherever the figure looks', async () => {
   const looks = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y]));
-  const eyes = await watch(awake.map((mood) => looks.map((look) => [{ mood, look, turn: 0 }])), 0);
-  eyes.forEach(({ side }, i) => { const [x] = looks[(i >> 1) % 9]; assert.ok(x ? side * x > 3 : Math.abs(side) < 2.5, awake[Math.floor(i / 18)] + ' looks ' + looks[(i >> 1) % 9] + ' but the pupil is at ' + side.toFixed(1)); });
-  // Twelve places on in the list is the same eye looking down, not up. A low lid hides most of that move.
-  eyes.forEach(({ low }, i) => { const mood = awake[Math.floor(i / 18)]; if (i % 18 < 6 && Math.min(...moods[mood].open) > 0.7) assert.ok(eyes[i + 12].low - low > 2.5, mood + ' looks up and down but the pupil moves ' + (eyes[i + 12].low - low).toFixed(1)); });
-  eyes.forEach(({ iris, pupil }, i) => assert.ok(iris > 15 && pupil > 8, awake[Math.floor(i / 18)] + ' looking ' + looks[(i >> 1) % 9] + (i % 2 ? ' right' : ' left') + ' eye shows iris ' + iris.toFixed(1) + ' and pupil ' + pupil.toFixed(1)));
+  for (const style of drawnFaces) {
+    const eyes = await watch(style, awake.map((mood) => looks.map((look) => [{ mood, look, turn: 0 }])), 0);
+    const seen = (i) => style + ' ' + awake[Math.floor(i / 18)] + ' looking ' + looks[(i >> 1) % 9] + (i % 2 ? ' right' : ' left');
+    eyes.forEach(({ side }, i) => { const [x] = looks[(i >> 1) % 9]; assert.ok(x ? side * x > 3 : Math.abs(side) < 2.5, seen(i) + ' but the pupil is at ' + side.toFixed(1)); });
+    // Twelve places on in the list is the same eye looking down, not up. A low lid hides most of that move.
+    eyes.forEach(({ low }, i) => { const mood = awake[Math.floor(i / 18)]; if (i % 18 < 6 && Math.min(...moods[mood].open) > 0.7) assert.ok(eyes[i + 12].low - low > 2.5, seen(i) + ' and down but the pupil moves ' + (eyes[i + 12].low - low).toFixed(1)); });
+    eyes.forEach(({ iris, pupil }, i) => assert.ok(iris > 15 && pupil > 8, seen(i) + ' eye shows iris ' + iris.toFixed(1) + ' and pupil ' + pupil.toFixed(1)));
+  }
 });
 
 test('eyes stay open to view and move together while mood and gaze change at their own pace', async () => {
@@ -285,15 +315,16 @@ test('eyes stay open to view and move together while mood and gaze change at the
     ...Array.from({ length: 34 }, () => [{ mood: any(awake), look: look(), turn: 0 }, { t: 0.1 + random() * 0.4, dur: 0.2 + random(), mood: any(awake) }, { t: 0.1 + random() * 0.4, dur: 0.2 + random(), look: look() }].sort((a, b) => (a.t ?? 0) - (b.t ?? 0))),
   ];
   const rows = Array.from({ length: 6 }, (_, r) => cases.slice(r * 6, r * 6 + 6));
-  for (const time of [0.45, 0.6, 0.9]) {
-    const eyes = await watch(rows, time);
-    cases.forEach((keys, n) => {
-      const [left, right] = eyes.slice(2 * n, 2 * n + 2),
-        seen = JSON.stringify(keys) + ' at ' + time + ' ' + JSON.stringify([left, right]);
-      assert.ok(Math.min(left.iris, right.iris, left.pupil, right.pupil) > 8, 'an eye went blank: ' + seen);
-      assert.ok(Math.abs(left.side - right.side) < 5, 'the eyes parted: ' + seen);
-    });
-  }
+  for (const style of drawnFaces)
+    for (const time of [0.45, 0.6, 0.9]) {
+      const eyes = await watch(style, rows, time);
+      cases.forEach((keys, n) => {
+        const [left, right] = eyes.slice(2 * n, 2 * n + 2),
+          seen = style + ' ' + JSON.stringify(keys) + ' at ' + time + ' ' + JSON.stringify([left, right]);
+        assert.ok(Math.min(left.iris, right.iris, left.pupil, right.pupil) > 8, 'an eye went blank: ' + seen);
+        assert.ok(Math.abs(left.side - right.side) < 5, 'the eyes parted: ' + seen);
+      });
+    }
 });
 
 test('a voice opens the mouth in every style, and silence closes it', async () => {

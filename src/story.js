@@ -36,7 +36,7 @@ function settle(cues, lines, duck, duration) {
 }
 
 /**
- * Builds a scene from shots. speakers maps a name to its lesson speaker style.
+ * Builds a scene from shots. speakers maps a name to its lesson speaker style, over the panel colours of the shot's style.
  * A shot has turns, lead (seconds before its first line), gap, hold (reaction time after the last line), and draw.
  * draw(shot) returns { body, camera, audio }. shot has start, end, light, id(name), lines[i] with start, end and words[j],
  * and at(line, word, offset). Camera keyframes and cues use scene seconds.
@@ -71,7 +71,7 @@ export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', 
       if (!index.has(key)) {
         index.set(key, styles.length);
         const id = 's' + n + '-' + line.who;
-        styles.push({ ...speakers[line.who], ...(seen && { mouth: id + '-mouth', rest: id + '-rest' }) });
+        styles.push({ ...styleOf(shot.style ?? style).panel, ...speakers[line.who], ...(seen && { mouth: id + '-mouth', rest: id + '-rest' }) });
       }
       const item = { speaker: index.get(key), start: spokenAt.start, end: spokenAt.end, words: line.words, times: spokenAt.words };
       if (track) {

@@ -1,6 +1,7 @@
 // One story that any style can draw. A guest tries to leave after one cup of coffee. Coffee is poured three times, and
 // the third round, baraka, is the blessing.
 //   node examples/third-cup.js third-cup.json gondar
+//   node examples/third-cup.js third-cup.json ligne
 //   node examples/third-cup.js third-cup.json toy
 import { fileURLToPath } from 'node:url';
 import { el, many, rng, save } from '../src/kit.js';
@@ -167,7 +168,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [out, style] = process.argv.slice(2);
   if (out) save(out, build({ style }));
   else {
-    console.error('Usage: node examples/third-cup.js <scene.json> [gondar|toy]');
+    console.error('Usage: node examples/third-cup.js <scene.json> [gondar|ligne|toy]');
     process.exitCode = 1;
   }
 }

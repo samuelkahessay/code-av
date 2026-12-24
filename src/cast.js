@@ -339,7 +339,7 @@ function armKeys(keys, side) {
 }
 
 // A limb that narrows from one end to the other, hanging from 0 0.
-const tube = (length, top, bottom, fill) =>
+export const tube = (length, top, bottom, fill) =>
   el('path', { d: 'M' + -top / 2 + ' 0A' + top / 2 + ' ' + top / 2 + ' 0 0 1 ' + top / 2 + ' 0L' + bottom / 2 + ' ' + length + 'A' + bottom / 2 + ' ' + bottom / 2 + ' 0 0 1 ' + -bottom / 2 + ' ' + length + 'Z', fill });
 
 // The arm is drawn as up to three passes over one pose: sleeve, held prop, hand. Each pass takes its light outside the

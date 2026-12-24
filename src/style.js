@@ -1,19 +1,24 @@
 // Style presets. The same scene, poses, timing and sound can be drawn by a different hand.
 //
-// A style is one entry with up to three parts.
+// A style is one entry with up to four parts.
 //   paint    how light.js writes a reference such as lit-clay-m: surface, dye, grade, castShadow, veil
 //            and falloff.
 //   figure   the body parts cast.js draws: face, skull, hair, grips, shirt and the rest of its table.
 //   frame    a painted border that story() puts round every picture. frame: false leaves it off.
+//   panel    the accent, ink and border a story's speakers get when the story gives them none.
 // Whatever a style leaves out, also a single haircut or grip, is drawn as in toy, the default, which is the drawing in
-// light.js and cast.js itself.
+// light.js and cast.js itself. The presets live in src/styles/.
 import { gondar } from './styles/gondar.js';
+import { ligne } from './styles/ligne.js';
 
 // Read on demand, because these modules refer to each other while they load.
 export const styles = {
   toy: {},
   get gondar() {
     return gondar;
+  },
+  get ligne() {
+    return ligne;
   },
 };
 

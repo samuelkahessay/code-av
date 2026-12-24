@@ -9,20 +9,13 @@
 import { el, move } from '../kit.js';
 import { boxed, fade, lit, materials, mix, sizes, soft } from '../light.js';
 import { FORE, SHIN, UPPER, frames, moodOf, morph, placed, still, timed, variants } from '../cast.js';
+import { cheer, clamp, cornered, dye, each, falloff, line, lips, outline, parse, px, round, speech, veil } from './shared.js';
 
 const INK = '#1d1210';
 // Colours close to the mineral and plant pigments of the paintings.
 export const pigments = { yellow: '#d6a540', red: '#ad3a26', blue: '#2b4585', green: '#4a7247', white: '#efe4cd', ochre: '#c98a3a', rose: '#cf7a5c', ink: INK };
 
-const round = (v) => Math.round(v * 100) / 100;
-// Path coordinates keep one decimal, which is finer than a pixel at any size used here and keeps the markup short.
-const px = (v) => Math.round(v * 10) / 10;
-const line = (d, stroke, width, more) => el('path', { d, fill: 'none', stroke, 'stroke-width': width, 'stroke-linecap': 'round', ...more });
-const cornered = { 'stroke-linejoin': 'round' };
-const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-
 /* ---------- surfaces: how a material is painted ---------- */
-const parse = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 // The colour an edge turns to. Flesh and clay redden, and cloth deepens.
 const warm = new Set(['skin', 'clay', 'coat', 'fur', 'bread']);
 // Substances the painters built from brush strokes.
@@ -46,10 +39,7 @@ function surface(id, material, size, flip, light) {
   return el(
     'filter',
     { id, x: -pad + '%', y: -pad + '%', width: 100 + 2 * pad + '%', height: 100 + 2 * pad + '%', 'color-interpolation-filters': 'sRGB' },
-    el('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: round(weight * 0.8), result: 'spread' }),
-    el('feComponentTransfer', { in: 'spread', result: 'line' }, el('feFuncA', { type: 'linear', slope: 11, intercept: -0.7 })),
-    el('feFlood', { 'flood-color': INK }),
-    el('feComposite', { in2: 'line', operator: 'in', result: 'line' }),
+    outline(weight * 0.8, INK),
     el('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: round(reach), result: 'form' }),
     el('feOffset', { in: 'form', dx: round(Math.cos(from) * reach * 0.42), dy: round(Math.sin(from) * reach * 0.42), result: 'form' }),
     el('feColorMatrix', { in: 'form', type: 'matrix', values: [...tone.flat(), 0, 0, 0, 0, 1].join(' '), result: 'tone' }),
@@ -77,23 +67,6 @@ function grade(id, light) {
   );
 }
 const plain = (id) => el('filter', { id }, el('feOffset', { dx: 0 }));
-// Paintings hold every distance in focus. A little of the blur stays, so the eye still goes to the speaker.
-// A wash is flat for most of its width and ends in a short edge, like thinned colour on a wall. A fade stays long.
-function falloff(id, kind, color, held) {
-  const steps = kind === 'soft' ? [[0, 1], [0.34, 0.94], [0.52, 0.76], [0.68, 0.42], [0.82, 0.12], [0.92, 0]] : each(8, (i) => [i / 7, (1 - i / 7) ** 2 * (1 + (2 * i) / 7)]);
-  return el(
-    kind === 'soft' ? 'radialGradient' : 'linearGradient',
-    { id, ...(kind === 'fade' && { x2: 0, y1: held || null, y2: 1 }) },
-    steps.map(([offset, v]) => el('stop', { offset: round(offset), 'stop-color': color, 'stop-opacity': round(v) })),
-  );
-}
-// The flat colour a surface shows where light meets it squarely.
-function dye(id, color, light) {
-  const key = parse(mix(light.key, '#ffffff', 0.35));
-  const seen = parse(color).map((v, i) => Math.round(255 * v * key[i]).toString(16).padStart(2, '0'));
-  return el('linearGradient', { id }, el('stop', { offset: 0, 'stop-color': '#' + seen.join('') }));
-}
-const veil = (id, blur) => el('filter', { id, x: '-10%', y: '-10%', width: '120%', height: '120%' }, el('feGaussianBlur', { stdDeviation: round(blur * 0.35) }));
 
 /* ---------- the face ---------- */
 // About twice as wide as tall. The upper line is heavy and the lower one thin.
@@ -102,12 +75,6 @@ const almond = (k) => eyeLine(k) + 'C' + k * 19 + ' 11 ' + k * 9 + ' 15 ' + -k *
 // How far the lid falls in a blink, and in a mood that would close the eye.
 const BLINK = 32,
   DROP = 28;
-const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
-// The same corners and depth as the shared lips, with a rounder curve.
-const lips = ([w, l, r, top, bottom]) => {
-  const bow = (from, a, b, y) => 'C' + px(-from * w * 0.62) + ' ' + px(a + (y - a) * 0.67) + ' ' + px(from * w * 0.62) + ' ' + px(b + (y - b) * 0.67) + ' ' + from * w + ' ' + b;
-  return 'M' + -w + ' ' + l + bow(1, l, r, top) + bow(-1, r, l, bottom) + 'Z';
-};
 
 // Points of a brow from its raise and inward tilt: outer end, crest, inner end.
 const browAt = (k, raise, tilt) => {
@@ -118,15 +85,6 @@ const browAt = (k, raise, tilt) => {
 const browPath = ([a, b, c, d, e, f]) => 'M' + a + ' ' + b + 'Q' + c + ' ' + px(d - 3) + ' ' + e + ' ' + px(f - 2.6) + 'V' + px(f + 2.6) + 'Q' + c + ' ' + px(d + 7) + ' ' + a + ' ' + b + 'Z';
 // The nose leaves the brow without lifting the brush.
 const nosePath = ([, , , , e, f]) => 'M' + e + ' ' + f + 'C-3 ' + px(f + 5) + ' -2 ' + px(f + 14) + ' -2 -4C-2 8 -8 14 -9 20Q-9 27 -1.5 27.5Q6 28 9 21';
-
-// The open mouth of speech keeps the corners of the mood, so a worried speaker does not grin. Its height never changes.
-// Above zero the corners of a mouth lie higher than its middle.
-const cheer = ([, l, r, top, bottom]) => (top + bottom - l - r) / 4;
-const speech = (mouth) => {
-  const w = mouth[0],
-    corner = 1.5 - 0.65 * clamp(cheer(mouth), -10, 10);
-  return [clamp(11 + w / 2, 17, 23), corner, corner, -20 - corner, 50 - corner].map(round);
-};
 
 function face(id, { keys, span, lid, skin = lid, brow = INK, nose, iris = '#4a2413', eyes = 35, lash, blink = 3.7, phase = 0 }) {
   const mood = (pick) => (key) => {
@@ -344,7 +302,10 @@ const figure = {
     border('M-67 82Q-33 92 0 90Q33 92 67 82', look.trim, 9)),
 };
 
-export const gondar = { paint: { surface, dye, grade, castShadow: plain, veil, falloff }, figure, frame: (size) => frame(size) };
+// Paintings hold every distance in focus. A little of the blur stays, so the eye still goes to the speaker.
+// A wash is flat for most of its width and ends in a short edge, like thinned colour on a wall.
+const paint = { surface, dye: dye(0.35), grade, castShadow: plain, veil: veil(0.35), falloff: falloff([[0, 1], [0.34, 0.94], [0.52, 0.76], [0.68, 0.42], [0.82, 0.12], [0.92, 0]]) };
+export const gondar = { paint, figure, frame: (size) => frame(size), panel: { accent: pigments.red, ink: INK, border: INK } };
 
 /* ---------- ornament ---------- */
 // Draws along x, turns the strip when the box is tall, and cuts it off at the ends between two dark rules.
