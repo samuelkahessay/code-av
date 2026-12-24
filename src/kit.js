@@ -6,6 +6,7 @@ import { MASTER_RATE } from './audio.js';
 import { esc, parseScene } from './scene.js';
 import { report, sources, spoken as measure } from './media.js';
 import { bind, surfaces } from './light.js';
+import { styleName, within } from './style.js';
 
 export { esc };
 
@@ -335,9 +336,13 @@ export function parallax(layers, { shift: [dx, dy = 0], dur, ...opts }) {
   );
 }
 
-// light names how materials in the artwork are lit, and lights adds named lights of your own.
-export function scene({ size: [w, h], defs, body, light, lights, ...rest }) {
-  const [art, own] = [body, defs].map((part) => bind(flat(part), light));
+// Art under one light in one style. A function is called in that style, so the figures it draws take it too.
+export const drawn = (part, light, style = styleName()) => within(style, () => bind(flat(typeof part === 'function' ? part() : part), light, style));
+
+// light names how materials in the artwork are lit, and lights adds named lights of your own. style names the hand that
+// draws. Pass body and defs as functions so the figures in them are drawn in that style too.
+export function scene({ size: [w, h], defs, body, light, lights, style = styleName(), ...rest }) {
+  const [art, own] = [body, defs].map((part) => drawn(part, light, style));
   const written = [own, ...surfaces(art + own, lights)].join('');
   const svg = el(
     'svg',

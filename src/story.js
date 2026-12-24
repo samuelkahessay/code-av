@@ -1,6 +1,6 @@
 // A shot list timed to the voice. Each shot is drawn after its lines are measured, so action can follow the words.
-import { camera, el, measured, scene } from './kit.js';
-import { bind } from './light.js';
+import { camera, drawn, el, measured, scene } from './kit.js';
+import { styleName, styleOf, within } from './style.js';
 import { MASTER_RATE, voiced } from './audio.js';
 import { wordTimes } from './timing.js';
 
@@ -44,7 +44,7 @@ function settle(cues, lines, duck, duration) {
  * light names the light of the whole story, and a shot's own light replaces it. finish grades each frame and lets
  * highlights bloom. Set it to false, on the story or on one shot, to leave the drawn colours alone.
  */
-export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', finish = true, gap = 0.35, lead = 0.35, hold = 0.6, duck = 0.35, defs, over, audio: bed = [], ...rest }) {
+export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', style = styleName(), finish = true, frame = true, gap = 0.35, lead = 0.35, hold = 0.6, duck = 0.35, defs, over, audio: bed = [], ...rest }) {
   if (!shots?.length) throw Error('Give at least one shot.');
   const turns = shots.flatMap((s) => s.turns ?? []);
   const tracks = measured(turns.flatMap((t) => (t.audio ? [t.audio] : [])));
@@ -93,19 +93,20 @@ export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', 
   });
   const duration = Math.ceil(clock * 1000) / 1000;
   const extra = [...(typeof bed === 'function' ? bed(duration) : bed)];
-  const body = cuts.map(({ n, draw, start, end, light: own = light, finish: graded = finish, lines: said }) => {
-    const view = draw({
+  const body = cuts.map(({ n, draw, start, end, light: own = light, style: hand = style, finish: graded = finish, lines: said }) => {
+    const view = within(hand, () => draw({
       start,
       end,
       span: [start, end],
       light: own,
+      style: hand,
       lines: said,
       id: (name) => 's' + n + '-' + name,
       at: (line, word = 0, offset = 0) => said[line].words[word] + offset,
-    });
+    }));
     extra.push(...(view.audio ?? []));
     const keys = view.camera?.map((k) => ({ ...k, t: k.t - start }));
-    const picture = bind(el('g', { filter: graded ? 'url(#grade)' : null }, keys ? camera(view.body, keys, { size, begin: start }) : view.body), own);
+    const picture = drawn(el('g', { filter: graded ? 'url(#grade)' : null }, keys ? camera(view.body, keys, { size, begin: start }) : view.body), own, hand);
     return el(
       'g',
       { display: n ? 'none' : 'inline' },
@@ -114,13 +115,16 @@ export function story({ size, shots, speakers = {}, lesson = {}, light = 'day', 
       picture,
     );
   });
+  const painted = (part) => drawn(part, light, style);
   return scene({
     ...rest,
     light,
+    // Each part is already painted in its own style, so what carries no mark here is toy.
+    style: 'toy',
     size,
     duration,
-    defs,
-    body: [body, over],
+    defs: painted(defs),
+    body: [body, frame && painted(() => styleOf(style).frame?.(size)), painted(over)],
     audio: [...audio, ...settle(extra, cuts.flatMap((c) => c.lines), duck, duration)],
     ...(lines.length ? { lesson: { ...lesson, hold: keep, speakers: styles, lines } } : {}),
   });

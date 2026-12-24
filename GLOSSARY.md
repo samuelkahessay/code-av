@@ -52,6 +52,10 @@ How a shot is lit: where the light stands, its colour, and the colours of shade,
 
 The bloom and colour grade over a whole frame. It takes its colours from the **light**.
 
+**Style**
+
+A preset for how a scene is drawn: its faces, cloth, surfaces and border. The same shots can be drawn in any style, and their poses, timing and sound do not change.
+
 **Plane**
 
 A layer of artwork at its own distance from the camera. When the camera moves, a far plane moves less than a near one.

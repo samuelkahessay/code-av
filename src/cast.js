@@ -1,9 +1,10 @@
 // Expressive characters from keyed poses. Every function returns markup. Times are scene seconds.
 import { animate, el, joint, move } from './kit.js';
 import { dyed, fade, flipped, lit, mix, soft } from './light.js';
+import { styleOf } from './style.js';
 
 const INK = '#2a1a2b';
-const UPPER = 74,
+export const UPPER = 74,
   FORE = 68,
   THIGH = 66,
   SHIN = 66;
@@ -56,17 +57,17 @@ export function frames(keys, pick, [start, end], { snap = 0 } = {}) {
   return out;
 }
 
-const still = (list) => list.every(([, v]) => same(v, list[0][1]));
+export const still = (list) => list.every(([, v]) => same(v, list[0][1]));
 
-function timed(list) {
+export function timed(list) {
   const start = list[0][0],
     dur = list.at(-1)[0] - start;
   return [dur, { begin: start, keyTimes: list.map(([t]) => (t - start) / dur), ease: 'inOut', repeat: 'freeze' }];
 }
-const morph = (attr, list, format = (v) => v) =>
+export const morph = (attr, list, format = (v) => v) =>
   still(list) ? '' : animate(attr, list.map(([, v]) => format(v)), ...timed(list));
 
-function placed(type, list, ...children) {
+export function placed(type, list, ...children) {
   const value = list[0][1].map((v) => Math.round(v * 1000) / 1000).join(' ');
   return el(
     'g',
@@ -139,7 +140,7 @@ export function reach([sx, sy], [tx, ty], [a, b], outward, previous = [0, 0]) {
 
 const lips = ([w, l, r, top, bottom]) => 'M' + -w + ' ' + l + 'Q0 ' + top + ' ' + w + ' ' + r + 'Q0 ' + bottom + ' ' + -w + ' ' + l + 'Z';
 
-function moodOf(key) {
+export function moodOf(key) {
   if (key.mood === undefined) return undefined;
   if (!Object.hasOwn(moods, key.mood)) throw Error('Unknown mood ' + key.mood + '. Use ' + Object.keys(moods).join(', '));
   return moods[key.mood];
@@ -149,8 +150,10 @@ function moodOf(key) {
  * Eyes, brows and mouth for any head, mug or animal, drawn about 0 0 at about 110 units wide.
  * keys take mood, look [x,y] from -1 to 1 and turn from -1 to 1. Groups <id>-mouth and <id>-rest serve a lesson speaker.
  */
-export function face(id, { keys: given, span, lid, brow = INK, iris = '#4a2b1d', eyes = 34, lash, blink = 3.7, phase = 0 }) {
-  const keys = inOrder(id, [{ mood: 'neutral', look: [0, 0], turn: 0, ...given[0] }, ...given.slice(1)]);
+export const face = (id, { keys: given, ...options }) =>
+  partsOf().face(id, { ...options, keys: inOrder(id, [{ mood: 'neutral', look: [0, 0], turn: 0, ...given[0] }, ...given.slice(1)]) });
+
+function toyFace(id, { keys, span, lid, brow = INK, iris = '#4a2b1d', eyes = 34, lash, blink = 3.7, phase = 0 }) {
   const mood = (pick) => (key) => {
     const m = moodOf(key);
     return m && pick(m);
@@ -293,7 +296,7 @@ const finger = (skin, width, ...lines) =>
 const crease = (d) => el('path', { d, fill: 'none', stroke: INK, 'stroke-width': 2, 'stroke-linecap': 'round', opacity: 0.32 });
 
 // Shows each variant only while a key asks for it.
-function variants(keys, pick, [start, end], draw) {
+export function variants(keys, pick, [start, end], draw) {
   let now = pick(keys[0]);
   const list = [[start, now]];
   for (const key of keys.slice(1)) {
@@ -341,7 +344,7 @@ const tube = (length, top, bottom, fill) =>
 
 // The arm is drawn as up to three passes over one pose: sleeve, held prop, hand. Each pass takes its light outside the
 // joints, so the arm keeps one light however it turns, and the hand still closes over the prop.
-function arm(side, look, { keys, span, hold }) {
+function arm(side, look, { keys, span, hold, parts }) {
   const posed = armKeys(keys, side);
   const part = (i) => frames(posed, (k) => k.arm && [k.arm[i]], span, { snap: 0.1 });
   const [upper, fore, wrist] = [part(0), part(1), part(2)];
@@ -359,15 +362,14 @@ function arm(side, look, { keys, span, hold }) {
     );
   const palm = variants(keys, (k) => k['grip' + side] ?? (k === keys[0] ? 'mitt' : undefined), span, (name) => {
     if (!Object.hasOwn(grips, name)) throw Error('Unknown grip ' + name + '. Use ' + Object.keys(grips).join(', '));
-    return grips[name](look.skin, side === 'L' ? -1 : 1);
+    return parts.grips[name](look.skin, side === 'L' ? -1 : 1);
   });
-  const cuff = el('path', { d: 'M-15 ' + (FORE - 8) + 'Q0 ' + (FORE - 3) + ' 15 ' + (FORE - 8), fill: 'none', stroke: look.trim, 'stroke-width': 9 });
   return el(
     'g',
     { transform: 'translate(' + SHOULDER[side].join(' ') + ')' },
     long
       ? [
-          pass(['cloth', 'm'], { shoulder: tube(UPPER, 37, 30, look.top), elbow: [tube(FORE - 9, 30, 30, look.top), cuff] }),
+          pass(['cloth', 'm'], { shoulder: parts.sleeve(look), elbow: parts.cuff(look) }),
           hold && pass(null, { hand: hold }),
           pass(['skin', 's'], { hand: palm }),
         ]
@@ -376,7 +378,7 @@ function arm(side, look, { keys, span, hold }) {
           pass(['skin', 'm'], { shoulder: tube(UPPER, 27, 24, look.skin), elbow: tube(FORE, 24, 18, look.skin), hand: hold ? '' : palm }),
           hold && pass(null, { hand: hold }),
           hold && pass(['skin', 's'], { hand: palm }),
-          pass(['cloth', 'm'], { shoulder: tube(UPPER * 0.44, 38, 37, look.top) }),
+          pass(['cloth', 'm'], { shoulder: parts.sleeve(look, 0.44) }),
         ],
   );
 }
@@ -395,6 +397,60 @@ const hair = {
   none: () => '',
 };
 
+// What a figure is made of, as the default style draws it. A style in style.js can replace any part. Every part returns
+// markup about the joint it hangs from. Poses, timing and the ids a lesson needs stay with the rig.
+const fold = (look, d) => el('path', { d, fill: 'none', stroke: mix(look.top, INK, 0.75), 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.17 });
+const toy = {
+  face: toyFace,
+  skull: SKULL,
+  grips,
+  hair,
+  cheeks: () => [-1, 1].map((side) => soft(side * 50, 32, 25, 19, '#ff5a3a', 0.36)),
+  ears: (look) => [-1, 1].map((side) => [el('ellipse', { cx: side * 80, cy: 6, rx: 14, ry: 19, fill: look.skin }), soft(side * 81, 8, 9, 13, mix(look.shade, '#2a0c1a', 0.6), 0.7)]),
+  nose: (look) => {
+    const [glow, dark] = [mix(look.skin, '#ffd9b0', 0.6), mix(look.shade, '#2a0c1a', 0.6)];
+    return [soft(1, 29, 19, 8, dark, 0.75), soft(0, 17, 16, 14, mix(look.skin, look.shade, 0.25), 0.85), soft(-3, 13, 10, 9, glow, 0.8), [-1, 1].map((side) => el('ellipse', { cx: side * 6.5, cy: 24, rx: 3, ry: 2, fill: dark, opacity: 0.7 }))];
+  },
+  beard: (look) => [
+    el('g', { filter: lit('hair', 'm') }, el('path', { d: 'M-80 2Q-73 32 -54 33Q-38 26 -30 34Q-36 52 -27 62Q-14 71 0 71Q14 71 27 62Q36 52 30 34Q38 26 54 33Q73 32 80 2Q83 52 45 80Q0 104 -45 80Q-83 52 -80 2Z', fill: look.hairColor })),
+    el('path', { d: 'M-34 37Q-26 27 -12 26Q-5 25 0 29Q5 25 12 26Q26 27 34 37Q24 42 12 38Q5 36 0 37Q-5 36 -12 38Q-24 42 -34 37Z', fill: look.hairColor, filter: lit('bristle', 's') }),
+  ],
+  neck: (look) => el('path', { d: 'M-19 -178V-146Q0 -120 19 -146V-178Z', fill: look.shade }),
+  shirt: (look) => [
+    el('path', { d: 'M-34 -153C-62 -150 -75 -132 -73 -104C-71 -62 -62 -34 -60 6Q-59 15 -48 18Q0 29 48 18Q59 15 60 6C62 -34 71 -62 73 -104C75 -132 62 -150 34 -153Q18 -134 0 -134Q-18 -134 -34 -153Z', fill: look.top }),
+    fold(look, 'M-40 -40Q-26 -16 -32 12M44 -52Q28 -20 34 8M-60 -92Q-44 -84 -38 -64M60 -92Q46 -82 41 -60'),
+  ],
+  // The upper sleeve, or the share of it that a short sleeve covers, then the forearm with its cuff.
+  sleeve: (look, share = 1) => (share === 1 ? tube(UPPER, 37, 30, look.top) : tube(UPPER * share, 38, 37, look.top)),
+  cuff: (look) => [tube(FORE - 9, 30, 30, look.top), el('path', { d: 'M-15 ' + (FORE - 8) + 'Q0 ' + (FORE - 3) + ' 15 ' + (FORE - 8), fill: 'none', stroke: look.trim, 'stroke-width': 9 })],
+  pants: (look, length) => el('path', { d: 'M-20 -14Q-23 ' + length * 0.4 + ' -17 ' + length + 'Q0 ' + (length + 7) + ' 17 ' + length + 'Q23 ' + length * 0.4 + ' 20 -14Z', fill: look.bottom }),
+  knee: (look) => [el('path', { d: 'M-21 14Q-21 50 -16 ' + (SHIN + 20) + 'H16Q21 50 21 14Z', fill: look.bottom }), el('ellipse', { cy: 12, rx: 26, ry: 22, fill: look.bottom })],
+  boot: (look, side) => {
+    const x = (v) => side * v,
+      y = SHIN - 6;
+    return el('g', { filter: lit('glaze', 's') },
+      el('path', { d: 'M' + x(-15) + ' ' + y + 'H' + x(12) + 'Q' + x(16) + ' ' + (y + 8) + ' ' + x(26) + ' ' + (y + 10) + 'Q' + x(37) + ' ' + (y + 14) + ' ' + x(35) + ' ' + (y + 21) + 'H' + x(-17) + 'Q' + x(-20) + ' ' + (y + 8) + ' ' + x(-15) + ' ' + y + 'Z', fill: look.shoes ?? '#4a2d2a' }),
+      el('path', { d: 'M' + x(-17) + ' ' + (y + 19) + 'H' + x(35), stroke: mix(look.shoes ?? '#4a2d2a', INK, 0.55), 'stroke-width': 5, 'stroke-linecap': 'round', fill: 'none' }));
+  },
+  skirt: (look) => [
+    el('path', { d: 'M-53 -8C-58 40 -70 82 -77 112Q-40 128 0 126Q40 128 77 112C70 82 58 40 53 -8Z', fill: look.bottom }),
+    el('path', { d: 'M-30 14Q-38 70 -46 118M2 20Q0 70 -4 122M32 14Q38 66 44 118', fill: 'none', stroke: mix(look.bottom, INK, 0.7), 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0.14 }),
+    el('path', { d: 'M-74 100Q-36 116 0 114Q36 116 74 100', fill: 'none', stroke: look.trim, 'stroke-width': 9 }),
+  ],
+  // Seated, the skirt falls over the knees.
+  lap: (look) => [
+    el('g', { filter: lit('linen', 'l') },
+      el('path', { d: 'M-56 -8C-68 4 -66 20 -61 40Q-66 70 -69 88Q-34 100 0 98Q34 100 69 88Q66 70 61 40C66 20 68 4 56 -8Q0 8 -56 -8Z', fill: look.bottom }),
+      el('path', { d: 'M-67 78Q-33 90 0 88Q33 90 67 78', fill: 'none', stroke: look.trim, 'stroke-width': 8 })),
+    [-1, 1].map((side) => soft(side * 30, 16, 26, 20, mix(look.bottom, '#ffffff', 0.5), 0.6)),
+    fold(look, 'M-6 26Q-2 60 -5 92M-52 34Q-50 64 -56 88M52 34Q50 64 56 88'),
+  ],
+};
+const partsOf = () => {
+  const { figure } = styleOf();
+  return { ...toy, ...figure, hair: { ...hair, ...figure?.hair }, grips: { ...grips, ...figure?.grips } };
+};
+
 /**
  * One frontal character. at is the ground point, or the seat when legs is 'sit' or 'none'. look sets skin, shade, top,
  * trim, bottom, hair, hairColor, sleeve, beard and skirt, plus markup slots back, front, headBack and headFront.
@@ -404,6 +460,8 @@ const hair = {
  *   mood, look, turn, tilt, lean, hop, flush (0 to 1, a face going red), at, walk, L and R (hand targets from the hip), palmL, palmR, gripL and gripR.
  */
 export function person(id, look, { at, scale = 1, legs = 'stand', span, keys: given, hold = {}, phase = 0, cast = false }) {
+  const parts = partsOf(),
+    nose = parts.nose(look);
   const keys = inOrder(id, [
     { mood: 'neutral', look: [0, 0], turn: 0, tilt: 0, lean: 0, hop: 0, flush: 0, at, L: [-78, -8], R: [78, -8], palmL: 0, palmR: 0, ...given[0] },
     ...given.slice(1),
@@ -414,33 +472,24 @@ export function person(id, look, { at, scale = 1, legs = 'stand', span, keys: gi
   const pose = { at: frames(keys, (k) => k.at, span), lean: frames(keys, number('lean'), span, { snap: 0.1 }), tilt: frames(keys, number('tilt'), span, { snap: 0.12 }), hop: frames(keys, number('hop'), span), turn: frames(keys, number('turn'), span) };
   // What hangs from a figure lags behind where the figure goes.
   const swingOf = (height, options) => trail([pose.at, pose.lean, pose.tilt, pose.hop], ([x], [lean], [tilt], [hop]) => x / scale + (lean * height) / 57 + (tilt * (height - 160)) / 57 + hop * 0.35, span, options);
-  const pants = (length) => el('path', { d: 'M-20 -14Q-23 ' + length * 0.4 + ' -17 ' + length + 'Q0 ' + (length + 7) + ' 17 ' + length + 'Q23 ' + length * 0.4 + ' 20 -14Z', fill: look.bottom });
-  const boot = (side) => {
-    const x = (v) => side * v,
-      y = SHIN - 6;
-    return el('g', { filter: lit('glaze', 's') },
-      el('path', { d: 'M' + x(-15) + ' ' + y + 'H' + x(12) + 'Q' + x(16) + ' ' + (y + 8) + ' ' + x(26) + ' ' + (y + 10) + 'Q' + x(37) + ' ' + (y + 14) + ' ' + x(35) + ' ' + (y + 21) + 'H' + x(-17) + 'Q' + x(-20) + ' ' + (y + 8) + ' ' + x(-15) + ' ' + y + 'Z', fill: look.shoes ?? '#4a2d2a' }),
-      el('path', { d: 'M' + x(-17) + ' ' + (y + 19) + 'H' + x(35), stroke: mix(look.shoes ?? '#4a2d2a', INK, 0.55), 'stroke-width': 5, 'stroke-linecap': 'round', fill: 'none' }));
-  };
   const leg = (side) => {
     if (legs === 'sit')
       return el(
         'g',
         { transform: 'translate(' + side * 30 + ' 4)' },
-        el('g', { transform: 'translate(0 18)' }, boot(side)),
-        el('g', { filter: lit('cloth', 'm') }, el('path', { d: 'M-21 14Q-21 50 -16 ' + (SHIN + 20) + 'H16Q21 50 21 14Z', fill: look.bottom }), el('ellipse', { cy: 12, rx: 26, ry: 22, fill: look.bottom })),
+        el('g', { transform: 'translate(0 18)' }, parts.boot(look, side)),
+        el('g', { filter: lit('cloth', 'm') }, parts.knee(look)),
       );
     const angle = frames(swing, (k) => [k.a * side], span);
     return el(
       'g',
       { transform: 'translate(' + side * 25 + ' 0)' },
-      placed('rotate', angle, el('g', { transform: 'translate(0 ' + THIGH + ')' }, boot(side)), el('g', { filter: lit('cloth', 'm') }, pants(THIGH + SHIN - 6))),
+      placed('rotate', angle, el('g', { transform: 'translate(0 ' + THIGH + ')' }, parts.boot(look, side)), el('g', { filter: lit('cloth', 'm') }, parts.pants(look, THIGH + SHIN - 6))),
     );
   };
   const breath = move('translate', [[0, 0], [0, -2.5], [0, 0]], 3.1, { ease: 'inOut', begin: -phase });
   const sway = (still) => move('rotate', [-still, still, -still], 5.3 + (phase % 1), { ease: 'inOut', begin: -phase * 1.7 });
   const slide = (amount) => (pose.turn.map(([t, [v]]) => [t, [v * amount, 0]]));
-  const [glow, dark] = [mix(look.skin, '#ffd9b0', 0.6), mix(look.shade, '#2a0c1a', 0.6)];
   const head = el(
     'g',
     { transform: 'translate(' + HEAD.join(' ') + ')' },
@@ -458,22 +507,19 @@ export function person(id, look, { at, scale = 1, legs = 'stand', span, keys: gi
             {},
             sway(0.7),
             look.headBack,
-            placed('translate', slide(-7), el('g', { filter: lit('skin', 's') }, [-1, 1].map((side) => [el('ellipse', { cx: side * 80, cy: 6, rx: 14, ry: 19, fill: look.skin }), soft(side * 81, 8, 9, 13, dark, 0.7)]))),
+            placed('translate', slide(-7), el('g', { filter: lit('skin', 's') }, parts.ears(look))),
             el(
               'g',
               { filter: lit('skin', 'l') },
-              el('path', { d: SKULL, fill: look.skin }),
-              [-1, 1].map((side) => soft(side * 50, 32, 25, 19, '#ff5a3a', 0.36)),
+              el('path', { d: parts.skull, fill: look.skin }),
+              parts.cheeks(look),
               keys.some((k) => k.flush) &&
-                el('path', { d: SKULL, fill: '#f0301c', opacity: keys[0].flush }, morph('opacity', frames(keys, number('flush'), span), ([v]) => v)),
+                el('path', { d: parts.skull, fill: '#f0301c', opacity: keys[0].flush }, morph('opacity', frames(keys, number('flush'), span), ([v]) => v)),
             ),
-            look.beard && [
-              el('g', { filter: lit('hair', 'm') }, el('path', { d: 'M-80 2Q-73 32 -54 33Q-38 26 -30 34Q-36 52 -27 62Q-14 71 0 71Q14 71 27 62Q36 52 30 34Q38 26 54 33Q73 32 80 2Q83 52 45 80Q0 104 -45 80Q-83 52 -80 2Z', fill: look.hairColor })),
-              el('path', { d: 'M-34 37Q-26 27 -12 26Q-5 25 0 29Q5 25 12 26Q26 27 34 37Q24 42 12 38Q5 36 0 37Q-5 36 -12 38Q-24 42 -34 37Z', fill: look.hairColor, filter: lit('bristle', 's') }),
-            ],
-            placed('translate', slide(23), soft(1, 29, 19, 8, dark, 0.75), soft(0, 17, 16, 14, mix(look.skin, look.shade, 0.25), 0.85), soft(-3, 13, 10, 9, glow, 0.8), [-1, 1].map((side) => el('ellipse', { cx: side * 6.5, cy: 24, rx: 3, ry: 2, fill: dark, opacity: 0.7 }))),
-            face(id, { keys, span, lid: mix(look.shade, look.skin, 0.55), brow: look.brow ?? look.hairColor, lash: look.lash, phase, blink: 3.4 + (phase % 1) }),
-            (look.hair ?? 'crop') !== 'none' && placed('translate', slide(-3), el('g', { filter: lit('hair', 'l') }, hair[look.hair ?? 'crop'](look.hairColor))),
+            look.beard && parts.beard(look),
+            nose && placed('translate', slide(23), nose),
+            parts.face(id, { keys, span, lid: mix(look.shade, look.skin, 0.55), skin: look.skin, brow: look.brow ?? look.hairColor, nose: true, lash: look.lash, phase, blink: 3.4 + (phase % 1) }),
+            (look.hair ?? 'crop') !== 'none' && placed('translate', slide(-3), el('g', { filter: lit('hair', 'l') }, parts.hair[look.hair ?? 'crop'](look.hairColor))),
             look.headFront,
             look.dangle?.map(({ at: [x, y], draw, ...spring }) => el('g', { transform: 'translate(' + x + ' ' + y + ')' }, placed('rotate', swingOf(226 - y, { gain: 1.5, ...spring }), draw))),
           ),
@@ -481,37 +527,12 @@ export function person(id, look, { at, scale = 1, legs = 'stand', span, keys: gi
       ),
     ),
   );
-  const fold = (d) => el('path', { d, fill: 'none', stroke: mix(look.top, INK, 0.75), 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.17 });
   const torso = [
-    el('g', { filter: lit('skin', 's') }, el('path', { d: 'M-19 -178V-146Q0 -120 19 -146V-178Z', fill: look.shade })),
-    el(
-      'g',
-      { filter: lit('cloth', 'l') },
-      el('path', { d: 'M-34 -153C-62 -150 -75 -132 -73 -104C-71 -62 -62 -34 -60 6Q-59 15 -48 18Q0 29 48 18Q59 15 60 6C62 -34 71 -62 73 -104C75 -132 62 -150 34 -153Q18 -134 0 -134Q-18 -134 -34 -153Z', fill: look.top }),
-      fold('M-40 -40Q-26 -16 -32 12M44 -52Q28 -20 34 8M-60 -92Q-44 -84 -38 -64M60 -92Q46 -82 41 -60'),
-      look.print,
-    ),
+    el('g', { filter: lit('skin', 's') }, parts.neck(look)),
+    el('g', { filter: lit('cloth', 'l') }, parts.shirt(look), look.print),
     look.front,
   ];
-  const skirt = look.skirt && legs === 'stand' && placed(
-    'rotate',
-    swingOf(0, { gain: 0.22, limit: 7, stiffness: 46, damping: 4 }),
-    el(
-      'g',
-      { filter: lit('linen', 'l') },
-      el('path', { d: 'M-53 -8C-58 40 -70 82 -77 112Q-40 128 0 126Q40 128 77 112C70 82 58 40 53 -8Z', fill: look.bottom }),
-      el('path', { d: 'M-30 14Q-38 70 -46 118M2 20Q0 70 -4 122M32 14Q38 66 44 118', fill: 'none', stroke: mix(look.bottom, INK, 0.7), 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0.14 }),
-      el('path', { d: 'M-74 100Q-36 116 0 114Q36 116 74 100', fill: 'none', stroke: look.trim, 'stroke-width': 9 }),
-    ),
-  );
-  // Seated, the skirt falls over the knees.
-  const lap = [
-    el('g', { filter: lit('linen', 'l') },
-      el('path', { d: 'M-56 -8C-68 4 -66 20 -61 40Q-66 70 -69 88Q-34 100 0 98Q34 100 69 88Q66 70 61 40C66 20 68 4 56 -8Q0 8 -56 -8Z', fill: look.bottom }),
-      el('path', { d: 'M-67 78Q-33 90 0 88Q33 90 67 78', fill: 'none', stroke: look.trim, 'stroke-width': 8 })),
-    [-1, 1].map((side) => soft(side * 30, 16, 26, 20, mix(look.bottom, '#ffffff', 0.5), 0.6)),
-    fold('M-6 26Q-2 60 -5 92M-52 34Q-50 64 -56 88M52 34Q50 64 56 88'),
-  ];
+  const skirt = look.skirt && legs === 'stand' && placed('rotate', swingOf(0, { gain: 0.22, limit: 7, stiffness: 46, damping: 4 }), el('g', { filter: lit('linen', 'l') }, parts.skirt(look)));
   return placed(
     'translate',
     pose.at,
@@ -532,10 +553,10 @@ export function person(id, look, { at, scale = 1, legs = 'stand', span, keys: gi
           placed(
             'rotate',
             pose.lean,
-            el('g', {}, breath, torso, head, arm('L', look, { keys, span, hold: hold.L }), arm('R', look, { keys, span, hold: hold.R })),
+            el('g', {}, breath, torso, head, arm('L', look, { keys, span, hold: hold.L, parts }), arm('R', look, { keys, span, hold: hold.R, parts })),
           ),
           legs === 'sit' && [-1, 1].map(leg),
-          legs === 'sit' && look.skirt && lap,
+          legs === 'sit' && look.skirt && parts.lap(look),
         ),
       ),
     ),

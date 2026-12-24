@@ -7,6 +7,7 @@
 // bind() gives references their light and surfaces() writes the filters and gradients that markup refers to.
 // scene() and story() call both, so a scene author only names materials and a light.
 import { animate, el, many, move, rng } from './kit.js';
+import { styles } from './style.js';
 
 // from: compass angle of the key light, 225 is upper left and 315 upper right. height: degrees above the page.
 // key, shade, rim: light, shadow and back-light colours. haze: what distance fades to. cast: how dark shadows are.
@@ -71,18 +72,27 @@ export const mix = (a, b, t) => {
 // about x 0 with its light corrected. The small turn keeps Chromium off the path that goes dark.
 export const flipped = (...art) =>
   el('g', { transform: 'scale(-1 1) rotate(.05)' }, ...art).replace(
-    /url\(#lit-(\w+-\w+?)(-flip)?((?:-on-[\w-]+)?)\)/g,
-    (_, name, flip, on) => 'url(#lit-' + name + (flip ? '' : '-flip') + on + ')',
+    /url\(#lit-(\w+-\w+?)(-flip)?((?:-on-[\w-]+)?(?:\.\.\w+)?)\)/g,
+    (_, name, flip, rest) => 'url(#lit-' + name + (flip ? '' : '-flip') + rest + ')',
   );
 
 const paint = (kind, color, held) => {
   channels(color);
   return 'url(#' + kind + '-' + full(color).slice(1).toLowerCase() + (held || '') + ')';
 };
+// Cuts art to a box of this size at 0 0. Art of the same size shares one shape, so it can repeat.
+export const boxed = (w, h) => 'url(#box..' + Math.round(w * 10) + '-' + Math.round(h * 10) + ')';
+
 // A flat colour that still belongs to the light, for small shapes that need no form, such as an eyelid.
 export const dyed = (color) => paint('dye', color);
 
-export const bind = (markup, light = 'day') => markup.replace(/url\(#(lit-\w+-(?:s|m|l|xl)(?:-flip)?|dye-[\da-f]{6}|grade|cast)\)/g, 'url(#$1-on-' + light + ')');
+// Gives each reference the light and the style it does not have yet, so art keeps what it was given first. The style is
+// written after two dots, a form kept for generated names, so a name that an author picks is not taken for one. Toy
+// writes none, so art lit without a style takes the style of the scene that holds it.
+export function bind(markup, light = 'day', style = 'toy') {
+  const lighted = markup.replace(/url\(#(lit-\w+-(?:s|m|l|xl)(?:-flip)?|dye-[\da-f]{6}|grade|cast)\)/g, 'url(#$1-on-' + light + ')');
+  return style === 'toy' ? lighted : lighted.replace(/url\(#((?:lit-\w+-(?:s|m|l|xl)(?:-flip)?|dye-[\da-f]{6}|grade|cast)-on-[\w-]+|veil-\d+|(?:soft|fade)-[\da-fA-F]{6}(?:-\d+)?)\)/g, 'url(#$1..' + style + ')');
+}
 
 const primitive = {
   noise: ([frequency, octaves], seed, result) =>
@@ -195,15 +205,20 @@ export function surfaces(markup, extra = {}) {
     if (!Object.hasOwn(table, name)) throw Error('Unknown light ' + name + '. Use ' + Object.keys(table).join(', '));
     return { ...lights.day, ...table[name] };
   };
-  const ids = new Set(Array.from(markup.matchAll(/url\(#((?:lit|dye|grade|cast|soft|fade|veil)-[\w-]+)\)/g), (m) => m[1]));
+  const ids = new Set(Array.from(markup.matchAll(/url\(#((?:lit|dye|grade|cast|soft|fade|veil)-[\w-]+(?:\.\.\w+)?|box\.\.\d+-\d+)\)/g), (m) => m[1]));
+  const veil = (id, blur) => el('filter', { id, x: '-10%', y: '-10%', width: '120%', height: '120%' }, el('feGaussianBlur', { stdDeviation: blur }));
   return [...ids].sort().map((id) => {
+    const [name, style = 'toy'] = id.split('..');
+    if (name !== 'box' && !Object.hasOwn(styles, style)) return '';
+    const paint = (part, ...more) => ({ surface, dye, grade, castShadow, veil, falloff, ...styles[style].paint })[part](id, ...more);
     let m;
-    if ((m = id.match(/^lit-(\w+)-(s|m|l|xl)(-flip)?-on-([\w-]+)$/))) return surface(id, m[1], m[2], m[3], lightOf(m[4]));
-    if ((m = id.match(/^dye-([\da-f]{6})-on-([\w-]+)$/))) return dye(id, '#' + m[1], lightOf(m[2]));
-    if ((m = id.match(/^grade-on-([\w-]+)$/))) return grade(id, lightOf(m[1]));
-    if ((m = id.match(/^cast-on-([\w-]+)$/))) return castShadow(id, lightOf(m[1]));
-    if ((m = id.match(/^(soft|fade)-([\da-f]{6})(?:-(\d+))?$/i))) return falloff(id, m[1], '#' + m[2], (m[3] ?? 0) / 1000);
-    if ((m = id.match(/^veil-(\d+)$/))) return el('filter', { id, x: '-10%', y: '-10%', width: '120%', height: '120%' }, el('feGaussianBlur', { stdDeviation: m[1] / 10 }));
+    if ((m = id.match(/^box\.\.(\d+)-(\d+)$/))) return el('clipPath', { id }, el('rect', { width: m[1] / 10, height: m[2] / 10 }));
+    if ((m = name.match(/^lit-(\w+)-(s|m|l|xl)(-flip)?-on-([\w-]+)$/))) return paint('surface', m[1], m[2], m[3], lightOf(m[4]));
+    if ((m = name.match(/^dye-([\da-f]{6})-on-([\w-]+)$/))) return paint('dye', '#' + m[1], lightOf(m[2]));
+    if ((m = name.match(/^grade-on-([\w-]+)$/))) return paint('grade', lightOf(m[1]));
+    if ((m = name.match(/^cast-on-([\w-]+)$/))) return paint('castShadow', lightOf(m[1]));
+    if ((m = name.match(/^(soft|fade)-([\da-f]{6})(?:-(\d+))?$/i))) return paint('falloff', m[1], '#' + m[2], (m[3] ?? 0) / 1000);
+    if ((m = name.match(/^veil-(\d+)$/))) return paint('veil', m[1] / 10);
     return '';
   });
 }

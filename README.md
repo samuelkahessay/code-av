@@ -150,6 +150,30 @@ save('pot.json', scene({
 
 `person` and `puppet` in [`src/cast.js`](src/cast.js) are lit in the same way. Their `dangle` list holds parts that swing after the body, such as an earring or a tail. `cast: true` on a person throws a shadow on the wall behind. In [`story`](src/story.js), `light` sets the light of every shot, a shot can name its own, and `finish: false` leaves out the bloom and colour grade.
 
+## Choose a style
+
+A style is a preset that decides how a generated scene is drawn. `toy` is the default, with soft clay-like forms. `gondar` draws after Ethiopian painting. The poses, timing, voices and captions stay the same in every style.
+
+[The Third Cup](examples/third-cup.js) is a 13-second coffee story that either style can draw. Its speech cues use two macOS voices, Samantha and Daniel. Pass other names to `build({ voices })`.
+
+```sh
+node examples/third-cup.js third-cup.json gondar
+node examples/third-cup.js third-cup-toy.json toy
+node src/cli.js render third-cup.json 5
+```
+
+- **Turn it on.** Add `style: 'gondar'` to `story` or `scene`. Remove it, or name `toy`, to turn the style off. A single shot can name its own style.
+- **Turn it on without an edit.** Set `CODE_AV_STYLE=gondar` when you run a generator. It applies wherever the script names no style.
+- **Figures outside a shot.** Write `body: () => [person(...)]` in `scene`, and use a function in the same way for `defs` and for `over` in `story`. The figures are then drawn after the style is known. A shot's `draw` is already a function.
+- **Frame.** `gondar` puts a painted border around a story. `frame: false` leaves it off. The border follows the story, also where a shot names another style. On a 720 by 1280 picture it covers 65 units at the top and bottom and 25 at each side. Keep captions inside it.
+- **What a style changes.** It draws `person`, `puppet` and `face`, everything filled with `lit`, `dyed`, `soft` or `fade`, and the final colour grade. Plain shapes and flat fills of your own keep their drawn colours, apart from the grade. `gondar` draws no `cast` shadows. IDs with two dots, and IDs that fit a generated name such as `soft-aabbcc`, belong to the generator. A saved scene JSON holds finished artwork, so rerun its generator to change the style.
+- **Animals and objects.** `gondar` gives people the nose of the paintings and leaves other faces to their own art. Add `nose: true` to a puppet's `face` to draw it there too.
+- **Ornament.** [`src/gondar.js`](src/gondar.js) exports `harag` (a climbing vine), `chevrons`, `frame` and the `pigments` palette. Place the ornament inside a `scene` or `story`, which writes the clip shapes it refers to. In a plain SVG file those references are missing and validation fails.
+
+`gondar` takes these features from church murals at Gondar and Lake Tana, from icons and from later canvases: one line from brow to nostril, large almond eyes under a heavy lid, warm red shading along the edge of a face, rows of parallel folds, patterned hems and flat mineral colours inside a dark outline. For animation it has a speaking mouth that opens wide and keeps the mood, brows and lids that move further, and a ground texture that holds still. Halos, crosses and angels belong to worship, so the preset has none.
+
+To add a style, write a module with any of the parts described in [`src/style.js`](src/style.js) and register it there. Parts that you leave out are drawn as in `toy`.
+
 ## Reuse a character in different poses
 
 [Signal Crew](examples/signal-crew.js) draws one robot seated and another standing. Both use the same `robot()` drawing. Change that drawing once and rerun the generator to update both. Earlier saved scenes keep their own SVG.
@@ -255,7 +279,7 @@ The new command is `code-av`. The `vector-reel` CLI alias, original MCP tool nam
 
 ## Development
 
-Run `npm test` to check the codec profiles, the 48 kHz master, XML restrictions, filter rendering, lights and materials, repeatable exports, the generator kit, contact sheets, cue captions, timeline validation, cross-session MCP editing, MP4 frame timing and browser audio playback. Use `node examples/blue-hour.js` or `node examples/dusk-harbor.js` to regenerate a large scene from its drawing code.
+Run `npm test` to check the codec profiles, the 48 kHz master, XML restrictions, filter rendering, lights and materials, styles, repeatable exports, the generator kit, contact sheets, cue captions, timeline validation, cross-session MCP editing, MP4 frame timing and browser audio playback. Use `node examples/blue-hour.js` or `node examples/dusk-harbor.js` to regenerate a large scene from its drawing code.
 
 Keep this stdio server local. It validates a restricted SVG vocabulary and renders in isolated Chromium with network requests blocked. Use trusted inputs and updated media libraries. Inspect generated scenes before sharing them.
 
