@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { el, many, rng, save } from '../src/kit.js';
 import { nod, person, puppet } from '../src/cast.js';
 import { fade, lit, soft, vapor } from '../src/light.js';
-import { pigments } from '../src/gondar.js';
+import { pigments } from '../src/styles/gondar.js';
 import { story } from '../src/story.js';
 
 const size = [720, 1280];

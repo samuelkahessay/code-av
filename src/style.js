@@ -7,7 +7,7 @@
 //   frame    a painted border that story() puts round every picture. frame: false leaves it off.
 // Whatever a style leaves out, also a single haircut or grip, is drawn as in toy, the default, which is the drawing in
 // light.js and cast.js itself.
-import { gondar } from './gondar.js';
+import { gondar } from './styles/gondar.js';
 
 // Read on demand, because these modules refer to each other while they load.
 export const styles = {

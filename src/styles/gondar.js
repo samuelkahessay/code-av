@@ -6,9 +6,9 @@
 // Changed for animation: brows and lids move further, the speaking mouth opens wide enough to read, volume is gentle,
 // and the texture of the ground stays still. A mouth at rest is one dark line over a soft lower lip, as in the paintings.
 // Never ring it in red or black. Halos, crosses and angels belong to worship, so none are here.
-import { el, move } from './kit.js';
-import { boxed, fade, lit, materials, mix, sizes, soft } from './light.js';
-import { FORE, SHIN, UPPER, frames, moodOf, morph, placed, still, timed, variants } from './cast.js';
+import { el, move } from '../kit.js';
+import { boxed, fade, lit, materials, mix, sizes, soft } from '../light.js';
+import { FORE, SHIN, UPPER, frames, moodOf, morph, placed, still, timed, variants } from '../cast.js';
 
 const INK = '#1d1210';
 // Colours close to the mineral and plant pigments of the paintings.

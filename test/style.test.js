@@ -16,7 +16,7 @@ const { story } = await import('../src/story.js');
 const { MASTER_RATE, wav } = await import('../src/audio.js');
 const { bind, fade, flipped, lights, lit, materials, relight, sizes, soft } = await import('../src/light.js');
 const { styleName, styles, within } = await import('../src/style.js');
-const { chevrons, frame, harag } = await import('../src/gondar.js');
+const { chevrons, frame, harag } = await import('../src/styles/gondar.js');
 const { render } = await import('../src/render.js');
 after(() => rmSync(home, { recursive: true, force: true }));
 
