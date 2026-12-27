@@ -158,6 +158,23 @@ test('Chromium lights the key side, a mirror and a half turn alike', async () =>
   assert.ok(sum(color(260, 90)) > 150, 'the turned ball is not black');
 });
 
+test('relight keeps local references with their drawing and leaves shared definitions alone', () => {
+  const draw = () => [
+    el('circle', { id: 'dot.1', r: 4, fill: 'url(#ink)' }),
+    el('clipPath', { id: 'frame' }, el('use', { href: '#dot.1' })),
+    el('use', { href: '#badge', 'clip-path': 'url(#frame)' }),
+  ];
+  const defs = [el('linearGradient', { id: 'ink' }), el('rect', { id: 'badge', width: 8, height: 8 })];
+  const body = relight(draw, ['night', 'lamp'], { from: [20, 90], at: 1, size, id: 'left-lamp' });
+  const made = scene({ size, duration: 3, defs, body });
+  check(made);
+  complete(made.svg);
+  assert.ok(body.includes('href="#dot.1-left-lamp"'));
+  assert.ok(body.includes('clip-path="url(#frame-left-lamp)"'));
+  assert.equal(body.match(/href="#badge"/g).length, 2);
+  assert.equal(body.match(/fill="url\(#ink\)"/g).length, 2);
+});
+
 test('relight draws the second light from its point outward, then only that', async () => {
   const draw = (light) => [
     el('rect', { width: 320, height: 180, fill: light === 'night' ? '#101828' : '#d08040' }),

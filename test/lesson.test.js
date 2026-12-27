@@ -284,6 +284,37 @@ test('a hidden panel keeps the voice, mouth, word action, timings and subtitles 
   assert.ok(red(b, onset - 1, 315, 70) < 80 && red(b, onset, 315, 70) > 200, 'action');
 });
 
+test('nested lights retime only matching actions without absolute ends and pair eligible mouths', async () => {
+  const { el, scene } = await import('../src/kit.js');
+  const { relight } = await import('../src/light.js');
+  const { bindActions, lessonSvg, resolveLesson } = await import('../src/lesson.js');
+  const size = [320, 180], light = { from: [160, 90], at: 0.5, size };
+  const flash = (id, end) => el('set', { id, attributeName: 'r', to: 12, begin: '0.2s', end });
+  const draw = (outer) => relight((inner) => [
+    el('circle', { r: 6 }, flash('pop', outer === 'day' && inner === 'night' && '1.9s'), flash('pop-spare')),
+    el('g', { id: 'talk', display: 'none', transform: outer === 'day' && inner === 'night' && 'scale(2)' }),
+    el('g', { id: 'smile', display: outer === 'dusk' && inner === 'lamp' && 'none' }),
+  ], ['night', 'lamp'], { ...light, id: 'desk-sun.2' });
+  const body = relight(draw, ['dusk', 'day'], { ...light, id: 'sun.2' });
+  const lesson = {
+    panel: false, speakers: [{ mouth: 'talk', rest: 'smile' }],
+    lines: [{ ...simple, times: [0.1, 1.2], actions: [{ id: 'pop', word: 1, offset: -0.1 }] }],
+  };
+  const made = scene({ size, duration: 2, audio: [file], body, lesson });
+  const { scene: parsed, art } = parseScene(JSON.stringify(made));
+  const lines = resolveLesson(parsed, [], []);
+  bindActions(art, lines, parsed.duration);
+  const begin = (id) => art.animations.get(id).getAttribute('begin');
+  for (const id of ['pop', 'pop-desk-sun.2', 'pop-desk-sun.2-sun.2']) assert.equal(begin(id), '1.100000s', id);
+  for (const id of ['pop-sun.2', 'pop-spare', 'pop-spare-desk-sun.2-sun.2']) assert.equal(begin(id), '0.2s', id);
+  const motion = await lessonSvg(null, lines, art, []);
+  assert.deepEqual(Array.from(motion.matchAll(/<set href="#([^"]+)"/g), (m) => m[1]), [
+    'smile', 'talk', 'talk-desk-sun.2', 'smile-desk-sun.2-sun.2', 'talk-desk-sun.2-sun.2',
+  ]);
+  lesson.lines[0].actions = [{ id: 'pop-sun.2' }];
+  assert.throws(() => parseScene(JSON.stringify(made)), /absolute end/);
+});
+
 test('a hidden panel keeps lesson validation and skips only the panel fit', async () => {
   for (const panel of ['false', 0, null])
     assert.throws(() => parseScene(source({ panel, lines: [simple] })), /lesson\.panel/);

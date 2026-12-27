@@ -7,6 +7,7 @@
 // bind() gives references their light and surfaces() writes the filters and gradients that markup refers to.
 // scene() and story() call both, so a scene author only names materials and a light.
 import { animate, el, many, move, rng } from './kit.js';
+import { relightCopy } from './relight-copies.js';
 import { styles } from './style.js';
 
 // from: compass angle of the key light, 225 is upper left and 315 upper right. height: degrees above the page.
@@ -241,15 +242,13 @@ function falloff(id, kind, color, held) {
 export function relight(draw, [before, after], { from: [x, y], at, dur = 1.2, size: [w, h], id = 'relight' }) {
   const far = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
   const side = (light) => el('g', { filter: 'url(#grade)' }, draw(light));
-  const second = side(after);
-  const own = new Set(Array.from(second.matchAll(/ id="([^"]+)"/g), (m) => m[1]));
-  const renamed = second.replace(/( id="|url\(#|href="#)([\w.-]+)/g, (all, lead, name) => (own.has(name) ? lead + name + '-' + id : all));
+  const { edge, mask, markup } = relightCopy(side(after), id);
   return [
-    el('radialGradient', { id: id + '-edge' }, [[0, 1], [0.55, 1], [0.78, 0.45], [1, 0]].map(([offset, v]) => el('stop', { offset, 'stop-color': '#ffffff', 'stop-opacity': v }))),
-    el('mask', { id: id + '-mask', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: w, height: h },
-      el('circle', { cx: x, cy: y, r: 1, fill: 'url(#' + id + '-edge)' }, animate('r', [1, Math.ceil(far / 0.55)], dur, { begin: at, repeat: 'freeze', ease: 'in' }))),
+    el('radialGradient', { id: edge }, [[0, 1], [0.55, 1], [0.78, 0.45], [1, 0]].map(([offset, v]) => el('stop', { offset, 'stop-color': '#ffffff', 'stop-opacity': v }))),
+    el('mask', { id: mask, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: w, height: h },
+      el('circle', { cx: x, cy: y, r: 1, fill: 'url(#' + edge + ')' }, animate('r', [1, Math.ceil(far / 0.55)], dur, { begin: at, repeat: 'freeze', ease: 'in' }))),
     el('g', {}, el('set', { attributeName: 'display', to: 'none', begin: at + dur + 's', fill: 'freeze' }), bind(side(before), before)),
-    el('g', { display: 'none', mask: 'url(#' + id + '-mask)' }, el('set', { attributeName: 'display', to: 'inline', begin: at + 's', fill: 'freeze' }), bind(renamed, after)),
+    el('g', { display: 'none', mask: 'url(#' + mask + ')' }, el('set', { attributeName: 'display', to: 'inline', begin: at + 's', fill: 'freeze' }), bind(markup, after)),
   ].join('');
 }
 

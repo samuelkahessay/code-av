@@ -247,7 +247,7 @@ function artwork(source) {
   const serialize = () => Array.from(root.childNodes)
     .map((n) => serializer.serializeToString(n))
     .join('');
-  return { w, h, head, body: serialize(), animated, groups, animations, serialize };
+  return { w, h, head, body: serialize(), animated, groups, animations, ids, serialize };
 }
 
 export function parseScene(raw) {

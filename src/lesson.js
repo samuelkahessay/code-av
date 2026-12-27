@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { actionTargets, mouthTargets } from './relight-copies.js';
 import { wordTimes, mouthKeys } from './timing.js';
 
 const seconds = z.number().min(0).max(90);
@@ -222,7 +223,9 @@ export function bindActions(art, lines, duration) {
     for (const { id, word, offset } of line.actions ?? []) {
       const begin = (word == null ? line.start : line.times[word]) + offset;
       if (begin < 0 || begin >= duration) throw Error('Lesson action #' + id + ' starts outside the scene.');
-      art.animations.get(id).setAttribute('begin', time(begin));
+      for (const anim of actionTargets(art, id)) {
+        if (anim && !anim.hasAttribute('end')) anim.setAttribute('begin', time(begin));
+      }
       changed = true;
     }
   }
@@ -413,7 +416,7 @@ function panel(line, box, escape, path) {
   return parts.join('') + '</g></g>';
 }
 
-function speaking({ start, end: stop, voiceEnd, style }, track) {
+function speaking({ start, end: stop, voiceEnd, style }, track, art) {
   let keys = mouthKeys(start, voiceEnd ?? stop, track);
   // Hand the face back to its expression once the voice stops, even while the caption stays up.
   if (track && style.rest) keys = keys.slice(0, keys.findLastIndex(([, v]) => v > 0) + 2);
@@ -422,15 +425,17 @@ function speaking({ start, end: stop, voiceEnd, style }, track) {
   const shut = style.rest ? 0.18 : 0.04;
   const values = keys.map(([, v]) => round(0.65 + 0.45 * v) + ' ' + round(shut + (1.04 - shut) * v)).join(';');
   const times = keys.map(([t]) => round((t - start) / (end - start))).join(';');
-  const target = `href="#${style.mouth}" begin="${time(start)}" dur="${time(end - start)}"`;
-  const rest = style.rest
-    ? `<set href="#${style.rest}" begin="${time(start)}" dur="${time(end - start)}" attributeName="display" to="none"/>`
-    : '';
-  return (
-    rest +
-    `<set ${target} attributeName="display" to="inline"/>` +
-    `<animateTransform ${target} attributeName="transform" type="scale" values="${values}" keyTimes="${times}"/>`
-  );
+  const during = `begin="${time(start)}" dur="${time(end - start)}"`;
+  return mouthTargets(art, style)
+    .map(({ mouth, rest }) => {
+      const target = `href="#${mouth}" ${during}`;
+      return (
+        (rest ? `<set href="#${rest}" ${during} attributeName="display" to="none"/>` : '') +
+        `<set ${target} attributeName="display" to="inline"/>` +
+        `<animateTransform ${target} attributeName="transform" type="scale" values="${values}" keyTimes="${times}"/>`
+      );
+    })
+    .join('');
 }
 
 export async function lessonSvg(page, lines, art, tracks, escape) {
@@ -438,7 +443,7 @@ export async function lessonSvg(page, lines, art, tracks, escape) {
   const widths = metrics && new Map(metrics.widths);
   return lines
     .map((line, i) => {
-      const mouth = line.style.mouth ? speaking(line, tracks[line.cue]) : '';
+      const mouth = line.style.mouth ? speaking(line, tracks[line.cue], art) : '';
       if (!metrics) return mouth;
       return mouth + panel(line, layout(line, art, widths), escape, metrics.paths[i]);
     })
