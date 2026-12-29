@@ -29,38 +29,43 @@ function changeOfLight([edge, mask, before, after], outerSuffix) {
   if (!name.endsWith(maskEnding) || after.getAttribute('mask') !== 'url(#' + name + ')') return;
   const id = name.slice(0, -maskEnding.length);
   if (edge.getAttribute('id') !== id + edgeSuffix + outerSuffix) return;
-  const drawn = new Set(Array.from(before.getElementsByTagName('*'), (node) => node.getAttribute('id')));
-  return { outerSuffix, copySuffix: separator + id + outerSuffix, drawn };
+  return { id, copySuffix: separator + id + outerSuffix };
+}
+
+function includesLightsInOrder(lights, wanted) {
+  let next = 0;
+  for (const { id } of lights) if (id === wanted[next]?.id) next++;
+  return next === wanted.length;
 }
 
 export function findCopies(root) {
-  const copies = new Map(),
-    sources = new Map();
-  const record = (id, innerFirst) => {
-    const found = new Set();
-    for (const { outerSuffix, copySuffix, drawn } of innerFirst) {
-      if (!id.endsWith(copySuffix)) continue;
-      const original = id.slice(0, -copySuffix.length) + outerSuffix;
-      if (!drawn.has(original)) continue;
-      for (const source of [original, ...(sources.get(original) ?? [])]) found.add(source);
-    }
-    sources.set(id, found);
-    for (const source of found) {
-      if (!copies.has(source)) copies.set(source, []);
-      copies.get(source).push({ id, innermostLight: innerFirst[0] });
+  const copies = new Map();
+  const link = (before, after) => {
+    const sources = Map.groupBy(before, (part) => part.name);
+    for (const { id, name, lights } of after) {
+      for (const source of sources.get(name) ?? []) {
+        if (!includesLightsInOrder(lights, source.lights)) continue;
+        if (!copies.has(source.id)) copies.set(source.id, []);
+        copies.get(source.id).push({ id, innermostLight: lights[0] });
+      }
     }
   };
-  const walk = (parent, innerFirst) => {
+  const partsIn = (parent, outerLights) => {
     const nodes = elements(parent);
-    for (const [i, node] of nodes.entries()) {
-      const light = i >= 3 && node.tagName === 'g' && changeOfLight(nodes.slice(i - 3, i + 1), innerFirst[0]?.copySuffix ?? '');
-      const inside = light ? [light, ...innerFirst] : innerFirst;
+    let previous = [];
+    return nodes.flatMap((node, i) => {
+      const light = i >= 3 && node.tagName === 'g' && changeOfLight(nodes.slice(i - 3, i + 1), outerLights[0]?.copySuffix ?? '');
+      const lights = light ? [light, ...outerLights] : outerLights;
+      const suffix = lights[0]?.copySuffix ?? '';
+      const parts = partsIn(node, lights);
       const id = node.getAttribute('id');
-      if (id && inside.length) record(id, inside);
-      walk(node, inside);
-    }
+      if (id && id.endsWith(suffix)) parts.unshift({ id, name: id.slice(0, id.length - suffix.length), lights });
+      if (light) link(previous, parts);
+      previous = parts;
+      return parts;
+    });
   };
-  walk(root, []);
+  partsIn(root, []);
   return copies;
 }
 

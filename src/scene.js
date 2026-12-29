@@ -250,7 +250,7 @@ function artwork(source) {
     .join('');
   let copies;
   return {
-    w, h, head, body: serialize(), animated, groups, animations, ids, serialize,
+    w, h, head, body: serialize(), animated, groups, animations, serialize,
     get copies() { return copies ??= findCopies(root); },
   };
 }

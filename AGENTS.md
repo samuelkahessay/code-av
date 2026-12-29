@@ -11,4 +11,4 @@ For code changes, keep all providers outside the renderer, validate untrusted XM
 
 | Rule | Enforcement |
 | --- | --- |
-| Keep lesson actions and mouths in sync through nested changes of light. Leave independently drawn lookalikes alone. | [Copy detection](src/relight-copies.js) and the [rendered lesson tests](test/lesson.test.js) for nested lights and lookalikes. |
+| Keep lesson actions and mouths in sync through nested changes of light, even when a light in between leaves the part out. Leave independently drawn lookalikes alone. | [Copy detection](src/relight-copies.js) and the [rendered lesson tests](test/lesson.test.js) for nested lights and lookalikes. |
