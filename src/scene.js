@@ -1,6 +1,7 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { z } from 'zod';
 import { lessonSchema, checkLesson } from './lesson.js';
+import { findCopies } from './relight-copies.js';
 
 const sec = z.number().min(0).max(90);
 const span = z.number().positive().max(90);
@@ -247,7 +248,11 @@ function artwork(source) {
   const serialize = () => Array.from(root.childNodes)
     .map((n) => serializer.serializeToString(n))
     .join('');
-  return { w, h, head, body: serialize(), animated, groups, animations, ids, serialize };
+  let copies;
+  return {
+    w, h, head, body: serialize(), animated, groups, animations, ids, serialize,
+    get copies() { return copies ??= findCopies(root); },
+  };
 }
 
 export function parseScene(raw) {
