@@ -329,7 +329,7 @@ test('an action can turn into a static drawing in the next light', async () => {
   assert.deepEqual(actionTargets(art, 'pop'), [art.animations.get('pop')]);
 });
 
-test('a change of light moves only the actions and mouths it drew twice, not lookalikes', async () => {
+async function litActors() {
   const { el, scene } = await import('../src/kit.js');
   const { relight } = await import('../src/light.js');
   const size = [320, 180];
@@ -340,6 +340,31 @@ test('a change of light moves only the actions and mouths it drew twice, not loo
     el('g', { id: 'smile' + suffix }),
   ];
   const plain = () => el('rect', { width: 10, height: 10 });
+  const checkTiming = async (body, suffix, moved, still) => {
+    const made = scene({
+      size,
+      duration: 2,
+      audio: [file],
+      body,
+      lesson: {
+        panel: false,
+        speakers: [{ mouth: 'talk' + suffix, rest: 'smile' + suffix }],
+        lines: [{ ...simple, times: [0.1, 1.2], actions: [{ id: 'pop' + suffix, word: 1, offset: -0.1 }] }],
+      },
+    });
+    const { files } = await render(JSON.stringify(made), { mode: 'preview' });
+    const svg = readFileSync(files.svg, 'utf8');
+    const begins = Array.from(svg.matchAll(/<set id="pop([^"]*)"[^>]* begin="([^"]+)"/g), (m) => [m[1], m[2]]);
+    assert.deepEqual(Object.fromEntries(begins),
+      Object.fromEntries([...moved.map((name) => [name, '1.100000s']), ...still.map((name) => [name, '0.2s'])]));
+    const driven = Array.from(svg.matchAll(/<set href="#([^"]+)"/g), (m) => m[1]);
+    assert.deepEqual(driven.sort(), moved.flatMap((name) => ['talk' + name, 'smile' + name]).sort());
+  };
+  return { el, lamp, actor, plain, checkTiming };
+}
+
+test('a change of light moves only the actions and mouths it drew twice, not lookalikes', async () => {
+  const { el, lamp, actor, plain, checkTiming } = await litActors();
   const nested = lamp('sun.2', () => lamp('desk', () => actor()));
   const separateActor = [lamp('spare', plain), actor('-spare')];
   const ownMask = [el('mask', { id: 'crop-mask' }, el('circle', { r: 2 })), actor('-crop')];
@@ -349,31 +374,30 @@ test('a change of light moves only the actions and mouths it drew twice, not loo
   ];
   const overlappingNames = [lamp('low-sun.3', plain), lamp('sun.3', () => actor('-low'))];
   const appearsLater = lamp('late', (light) => light === 'day' ? actor() : plain());
-  const made = scene({
-    size,
-    duration: 2,
-    audio: [file],
-    body: [nested, separateActor, ownMask, staticMask, overlappingNames, appearsLater],
-    lesson: {
-      panel: false,
-      speakers: [{ mouth: 'talk', rest: 'smile' }],
-      lines: [{ ...simple, times: [0.1, 1.2], actions: [{ id: 'pop', word: 1, offset: -0.1 }] }],
-    },
-  });
-  const all = ['', '-desk', '-sun.2', '-desk-sun.2', '-spare', '-crop', '-iris', '-low', '-low-sun.3', '-late'];
-  const check = async (moved) => {
-    const { files } = await render(JSON.stringify(made), { mode: 'preview' });
-    const svg = readFileSync(files.svg, 'utf8');
-    const begins = Array.from(svg.matchAll(/<set id="pop([^"]*)"[^>]* begin="([^"]+)"/g), (m) => [m[1], m[2]]);
-    assert.deepEqual(Object.fromEntries(begins),
-      Object.fromEntries(all.map((suffix) => [suffix, moved.includes(suffix) ? '1.100000s' : '0.2s'])));
-    const driven = Array.from(svg.matchAll(/<set href="#([^"]+)"/g), (m) => m[1]);
-    assert.deepEqual(driven.sort(), moved.flatMap((suffix) => ['talk' + suffix, 'smile' + suffix]).sort());
-  };
-  await check(['', '-desk', '-sun.2', '-desk-sun.2']);
-  made.lesson.lines[0].actions[0].id = 'pop-sun.2';
-  made.lesson.speakers = [{ mouth: 'talk-sun.2', rest: 'smile-sun.2' }];
-  await check(['-sun.2', '-desk-sun.2']);
+  const body = [nested, separateActor, ownMask, staticMask, overlappingNames, appearsLater];
+  const lookalikes = ['-spare', '-crop', '-iris', '-low', '-low-sun.3', '-late'];
+  await checkTiming(body, '', ['', '-desk', '-sun.2', '-desk-sun.2'], lookalikes);
+  await checkTiming(body, '-sun.2', ['-sun.2', '-desk-sun.2'], ['', '-desk', ...lookalikes]);
+  await checkTiming(body, '-desk', ['-desk', '-desk-sun.2'], ['', '-sun.2', ...lookalikes]);
+});
+
+test('an actor keeps its timing in the last light when both lights between leave it out', async () => {
+  const { lamp, actor, plain, checkTiming } = await litActors();
+  const twoLights = lamp('sun', (sun) => lamp('desk', (desk) => sun === desk ? actor() : plain()));
+  await checkTiming(twoLights, '', ['', '-desk-sun'], []);
+  const threeLights = lamp('sun', (sun) => lamp('hall', (hall) => lamp('desk', () => sun === hall ? actor() : plain())));
+  await checkTiming(threeLights, '', ['', '-desk', '-hall-sun', '-desk-hall-sun'], []);
+  await checkTiming(threeLights, '-desk', ['-desk', '-desk-hall-sun'], ['', '-hall-sun']);
+});
+
+test('an actor whose own ID ends like the name of an inner light is not its copy', async () => {
+  const { lamp, actor, checkTiming } = await litActors();
+  const lampLitLater = lamp('sun', (sun) => sun === 'night' ? [actor(), actor('-desk')] : lamp('desk', () => actor()));
+  await checkTiming(lampLitLater, '-desk', ['-desk'], ['', '-sun', '-desk-sun']);
+  await checkTiming(lampLitLater, '', ['', '-sun', '-desk-sun'], ['-desk']);
+  const lampLitFirst = lamp('sun', (sun) => sun === 'night' ? lamp('desk', () => actor()) : [actor(), actor('-desk')]);
+  await checkTiming(lampLitFirst, '-desk', ['-desk'], ['', '-sun', '-desk-sun']);
+  await checkTiming(lampLitFirst, '', ['', '-desk', '-sun'], ['-desk-sun']);
 });
 
 test('a hidden panel keeps lesson validation and skips only the panel fit', async () => {
