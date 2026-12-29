@@ -144,7 +144,7 @@ save('pot.json', scene({
 - **Fill colours.** A full light raises exposure, so near-white fills lose their shading. Use `#efe2c8` in place of `#ffffff`. `dyed('#a07050')` is a flat fill that follows the light without a filter.
 - **Air.** `soft`, `fade`, `motes`, `beams` and `vapor` draw glows, haze, dust, light beams and steam. All except `beams` work without filters and cost little.
 - **Depth.** Give `camera` a list that holds `plane(distance, art, { blur })`. The subject is at 1, a hill at 4 and a branch in front of the lens at 0.6. Far planes move less than near ones.
-- **Light that changes.** `relight(draw, [before, after], { from, at, dur, size })` spreads a second light over the picture from a point. It draws the art twice. A lesson mouth inside it moves only before the change.
+- **Light that changes.** `relight(draw, [before, after], { from, at, dur, size })` spreads a second light over the picture from a point. It draws the art twice. Give a part the same ID in both drawings and use that ID in the lesson. Its action or mouth then works in both lights.
 - **Mirrors and turns.** Mirror lit art with `flipped(art)`. A plain `scale(-1 1)`, or a static `rotate(180)`, turns the art black in Chromium. `move('rotate', ...)` avoids the angle for you. Turn a static group by 179.95 degrees.
 - **Render time.** Chromium runs a filter again on every frame in which its shape moves. Put one filter on a group, not on each shape in it. Trim large lit shapes to the part the camera sees.
 

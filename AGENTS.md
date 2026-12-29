@@ -8,3 +8,7 @@ For requests to create an image, animation or video, act as the scene author. Us
 4. Use mode export or `node src/cli.js render <file> <seconds>`. Return links to local outputs and the result ID. Use reel_source or the saved scene.json for revisions. Only publish on an explicit user request.
 
 For code changes, keep all providers outside the renderer, validate untrusted XML before rendering, preserve the offline and sandbox boundaries and run `npm test`. Keep personal audio and generated movies outside version control.
+
+| Rule | Enforcement |
+| --- | --- |
+| Keep lesson actions and mouths in sync through nested changes of light, even when a light in between leaves the part out. Leave independently drawn lookalikes alone. | [Copy detection](src/relight-copies.js) and the [rendered lesson tests](test/lesson.test.js) for nested lights and lookalikes. |
